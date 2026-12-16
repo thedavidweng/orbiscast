@@ -29,6 +29,23 @@ static void test_url_parse(void) {
 
   assert(ps4_rtmp_parse_url("http://example.com/a/b", &u) != 0);
   assert(ps4_rtmp_parse_url("rtmp://host/onlyapp", &u) != 0);
+
+  const char *invalid_ports[] = {
+      "", "0", "65536", "1935junk", "1935:80", "+1935", " 1935", "-1",
+      "9999999999999999999999999999999999999999",
+  };
+  for (size_t i = 0; i < sizeof(invalid_ports) / sizeof(invalid_ports[0]); i++) {
+    char url[128];
+    snprintf(url, sizeof(url), "rtmp://host:%s/app/test_key", invalid_ports[i]);
+    assert(ps4_rtmp_parse_url(url, &u) != 0);
+  }
+
+  assert(ps4_rtmp_parse_url("rtmp://host:1/app/test_key", &u) == 0);
+  assert(u.port == 1);
+  assert(ps4_rtmp_parse_url("rtmp://host:65535/app/test_key", &u) == 0);
+  assert(u.port == 65535);
+  assert(ps4_rtmp_parse_url("rtmp://host:01935/app/test_key", &u) == 0);
+  assert(u.port == 1935);
 }
 
 static void test_amf0_and_flv(void) {

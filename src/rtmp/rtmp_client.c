@@ -65,6 +65,11 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
   out->host[host_len] = '\0';
 
   if (colon) {
+    for (const char *digit = colon + 1; digit < slash1; digit++) {
+      if (*digit < '0' || *digit > '9') {
+        return -1;
+      }
+    }
     unsigned long port = strtoul(colon + 1, NULL, 10);
     if (port == 0 || port > 65535) {
       return -1;
