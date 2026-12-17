@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect width="256" height="256" rx="56" fill="#111214"/>
+  <g transform="translate(26 26) scale(.797)">
+  <defs>
+    <mask id="m-cut" maskUnits="userSpaceOnUse" x="-4096" y="-4096" width="8192" height="8192">
+      <rect x="-4096" y="-4096" width="8192" height="8192" fill="#fff"/>
+      <path transform="translate(128 128) rotate(-24) scale(1)" d="M-108 0 A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/>
+    </mask>
+    <mask id="m-back" maskUnits="userSpaceOnUse" x="-4096" y="-4096" width="8192" height="8192">
+      <rect x="-4096" y="-4096" width="8192" height="8192" fill="#fff"/>
+      <circle cx="128" cy="128" r="57" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="128" cy="128" r="46" fill="#F7F8F8" mask="url(#m-cut)"/>
+  <g mask="url(#m-back)"><path transform="translate(128 128) rotate(-24) scale(1)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></g>
+  <path transform="translate(128 128) rotate(-24) scale(1)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/>
+</g>
+</svg>

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbisCast: stream from your PS4</title>
+<meta name="description" content="Free, open-source homebrew app that streams a PS4 straight to Twitch, YouTube, Bilibili or any RTMP server. No capture card, no PC.">
+<meta name="theme-color" content="#08090A">
+<meta property="og:title" content="OrbisCast">
+<meta property="og:description" content="Stream your PS4 straight to Twitch, YouTube, Bilibili or any RTMP server. No capture card, no PC.">
+<meta property="og:image" content="https://thedavidweng.github.io/orbiscast/img/social-preview.jpg">
+<meta property="og:url" content="https://thedavidweng.github.io/orbiscast/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{--bg:#08090A;--panel:#111214;--raise:#1F2023;--line:rgba(255,255,255,.08);--text:#F7F8F8;--soft:#D0D6E0;--mute:#8A8F98;--dim:#62666D;--green:#4CB782;--yellow:#F2C94C;--red:#EB5757;--ease:cubic-bezier(.23,1,.32,1)}
+html{background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+body{margin:0}
+a{color:inherit}
+img,svg{display:block}
+code{font:500 .9em/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--soft)}
+:focus-visible{outline:2px solid rgba(255,255,255,.7);outline-offset:3px}
+.wrap{width:min(1120px,100% - 48px);margin:0 auto}
+
+header{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;height:88px}
+.brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:600;text-decoration:none}
+.brand svg{width:34px;height:34px}
+.pill{display:inline-flex;align-items:center;gap:10px;padding:7px 16px;border-radius:999px;background:#17181B;border:1px solid var(--line);color:var(--soft);font-size:14px;font-weight:500;text-decoration:none;transition:background .2s ease}
+.pill:hover{background:var(--raise)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+
+.hero{position:relative;overflow:hidden;padding-bottom:16vh}
+.hero main{padding-top:10vh}
+.orbit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent)}
+.hero .wrap{position:relative}
+h1{margin:0;max-width:11ch;font-size:clamp(44px,7.4vw,88px);line-height:1;font-weight:600;letter-spacing:-.035em}
+.lede{max-width:34rem;margin:28px 0 0;font-size:clamp(17px,1.6vw,20px);color:var(--mute)}
+.lede b{color:var(--soft);font-weight:500}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:40px}
+.btn{display:inline-flex;align-items:center;height:48px;padding:0 24px;border-radius:12px;font-weight:600;text-decoration:none;transition:transform .16s var(--ease),background .2s ease}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--text);color:var(--bg)}
+.btn.primary:hover{background:#fff}
+.btn.ghost{background:var(--panel);border:1px solid rgba(255,255,255,.14)}
+.btn.ghost:hover{background:var(--raise)}
+.req{margin:20px 0 0;font-size:14px;color:var(--dim)}
+
+section{padding:72px 0}
+h2{margin:0 0 8px;font-size:clamp(28px,3.4vw,40px);line-height:1.15;font-weight:600;letter-spacing:-.02em}
+.sub{margin:0 0 40px;color:var(--mute);font-size:17px}
+
+.tabs{display:flex;gap:8px;margin-bottom:24px}
+.tab{display:flex;align-items:center;gap:12px;padding:6px 18px 6px 6px;border:0;border-radius:18px;background:none;color:var(--mute);font:inherit;font-weight:600;cursor:pointer;transition:color .2s ease,background .2s ease}
+.tab .ic{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:#141517;border:1.5px solid transparent;transition:border-color .2s ease,background .2s ease}
+.tab svg{width:22px;height:22px}
+.tab:hover{color:var(--soft)}
+.tab[aria-selected=true]{color:var(--text)}
+.tab[aria-selected=true] .ic{background:#26272B;border-color:rgba(255,255,255,.7)}
+.screen{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:var(--panel);border:1px solid var(--line)}
+.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top left;opacity:0;transition:opacity .35s ease}
+.screen img.on{opacity:1}
+.caption{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;justify-content:space-between;margin-top:20px;padding:0 4px}
+.caption b{font-size:20px;font-weight:600}
+.caption span{color:var(--mute)}
+
+.list{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.list li{display:flex;align-items:center;gap:24px;padding:22px 4px;border-bottom:1px solid var(--line)}
+.list .t{flex:1;min-width:0}
+.list .l{display:block;font-size:19px;font-weight:600}
+.list .s{display:block;margin-top:2px;color:var(--mute)}
+.list .v{color:var(--soft);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.list .n{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--raise);color:var(--soft);font-weight:600;flex:none}
+.status{display:inline-flex;align-items:center;gap:10px}
+.ok .dot{background:var(--green)}.exp .dot{background:var(--yellow)}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:72px}
+.note{margin:24px 0 0;padding:18px 20px;border-radius:14px;background:var(--panel);border:1px solid var(--line);color:var(--mute);font-size:15px}
+.prose p{margin:0 0 16px;color:var(--mute);max-width:40rem}
+.prose b{color:var(--soft);font-weight:600}
+
+footer{padding:40px 0 56px;border-top:1px solid var(--line);color:var(--mute);font-size:15px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}
+footer nav{display:flex;flex-wrap:wrap;gap:8px 28px}
+footer nav a{text-decoration:none}
+footer nav a:hover{color:var(--text)}
+
+@media (max-width:760px){
+  header{height:72px}
+  .hero{padding-bottom:220px}
+  .hero main{padding-top:32px}
+  .orbit{top:auto;height:400px;-webkit-mask-image:linear-gradient(transparent,#000 40%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 40%,#000 70%,transparent)}
+  section{padding:48px 0}
+  .split{grid-template-columns:1fr;gap:48px}
+  .tab{padding-right:6px}
+  .tab .lb{display:none}
+  .tab[aria-selected=true] .lb{display:inline}
+  .list li{flex-wrap:wrap;gap:4px 16px}
+  .list .v{width:100%;text-align:left}
+  .list li:has(.n) .v{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <svg class="orbit" aria-hidden="true" viewBox="0 0 1920 1080" preserveAspectRatio="xMaxYMax slice"><defs><radialGradient id="bg" cx="1720" cy="740" r="1400" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#18191C"/><stop offset=".6" stop-color="#0E0F11"/><stop offset="1" stop-color="#08090A"/></radialGradient><radialGradient id="sphere" cx="1650" cy="650" r="178" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A2B30"/><stop offset=".7" stop-color="#16171A"/><stop offset="1" stop-color="#0F1012"/></radialGradient><path id="back" d="M-108 0A108 38 0 0 1 108 0" fill="none" stroke="#fff" vector-effect="non-scaling-stroke"/><path id="front" d="M-108 0A108 38 0 0 0 108 0" fill="none" stroke="#fff" vector-effect="non-scaling-stroke"/></defs><rect width="1920" height="1080" fill="url(#bg)"/><g transform="translate(1720 740) rotate(-24)"><use href="#back" transform="scale(3.1)" stroke-opacity=".22" stroke-width="2.5"/><use href="#back" transform="scale(4.495)" stroke-opacity=".11" stroke-width="1.8"/><use href="#back" transform="scale(6.2)" stroke-opacity=".06" stroke-width="1.6"/><use href="#back" transform="scale(8.37)" stroke-opacity=".035" stroke-width="1.6"/></g><circle cx="1720" cy="740" r="142.6" fill="url(#sphere)" stroke="#fff" stroke-opacity=".07" stroke-width="1.5"/><g transform="translate(1720 740) rotate(-24)"><use href="#front" transform="scale(3.1)" stroke-opacity=".22" stroke-width="2.5"/><use href="#front" transform="scale(4.495)" stroke-opacity=".11" stroke-width="1.8"/><use href="#front" transform="scale(6.2)" stroke-opacity=".06" stroke-width="1.6"/><use href="#front" transform="scale(8.37)" stroke-opacity=".035" stroke-width="1.6"/></g></svg>
+
+  <header class="wrap">
+    <a class="brand" href="./" aria-label="OrbisCast home">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><defs><mask id="mc" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><path transform="translate(128 128) rotate(-24)" d="M-108 0A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/></mask><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="128" r="57" fill="#000"/></mask></defs><circle cx="128" cy="128" r="46" fill="#F7F8F8" mask="url(#mc)"/><path mask="url(#mb)" transform="translate(128 128) rotate(-24)" d="M-108 0A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/><path transform="translate(128 128) rotate(-24)" d="M-108 0A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></svg>
+      OrbisCast
+    </a>
+    <a class="pill" href="https://github.com/thedavidweng/orbiscast">GitHub</a>
+  </header>
+
+  <main class="wrap">
+    <h1>Go live from the console.</h1>
+    <p class="lede">OrbisCast streams a jailbroken PS4 straight to <b>Twitch</b>, <b>YouTube</b>, <b>Bilibili</b> or any RTMP server. Encoded on the console. No capture card, no PC.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/thedavidweng/orbiscast/releases/latest">Download</a>
+      <a class="btn ghost" href="#install">Install</a>
+    </div>
+    <p class="req">Free and open source. Needs GoldHEN on PS4. PS5 is experimental.</p>
+  </main>
+</div>
+
+<section aria-labelledby="where">
+  <div class="wrap">
+    <h2 id="where">Three ways to run it</h2>
+    <p class="sub">The same broadcast, from the TV, from inside a game, or from your phone.</p>
+
+    <div class="tabs" role="tablist" aria-label="Screens">
+      <button class="tab" role="tab" id="t0" aria-controls="p" aria-selected="true"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v12H3z M8 21h8 M12 17v4"/></svg></span><span class="lb">On the TV</span></button>
+      <button class="tab" role="tab" id="t1" aria-controls="p" aria-selected="false" tabindex="-1"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-5.2 2L14 14h-4l-1.8 2A3 3 0 0 1 3 14v-2a3 3 0 0 1 3-3z M8 11v2 M7 12h2 M16 12h.01"/></svg></span><span class="lb">In a game</span></button>
+      <button class="tab" role="tab" id="t2" aria-controls="p" aria-selected="false" tabindex="-1"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2"/></svg></span><span class="lb">On your phone</span></button>
+    </div>
+
+    <div id="p" role="tabpanel" aria-labelledby="t0">
+      <div class="screen">
+        <img class="on" src="img/app-home.webp" width="1600" height="900" alt="OrbisCast app home on the TV, live on YouTube, with health and auto-reconnect settings">
+        <img src="img/quick-menu.webp" width="1600" height="900" alt="OrbisCast quick menu over a game, live on Twitch, with title, category, recording and clip options" loading="lazy">
+        <img src="img/web-studio.webp" width="1600" height="1000" alt="Web Studio in a browser with live preview, upload rate, dropped frames and game audio" loading="lazy">
+      </div>
+      <p class="caption" aria-live="polite"><b>App home</b><span>Launch the OrbisCast tile. Every setting, driven by the controller.</span></p>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="spec">
+  <div class="wrap">
+    <h2 id="spec">What it does</h2>
+    <p class="sub">Everything runs on the console.</p>
+    <ul class="list">
+      <li><span class="t"><span class="l">Video</span><span class="s">From the console's hardware encoder, without stalling the game</span></span><span class="v">H.264 · 720p60</span></li>
+      <li><span class="t"><span class="l">Game audio</span><span class="s">48 kHz stereo, encoded on the console</span></span><span class="v">AAC · 128 kbps</span></li>
+      <li><span class="t"><span class="l">Destinations</span><span class="s">Sign in with Twitch or YouTube, or paste a stream key</span></span><span class="v">Twitch · YouTube · Bilibili · RTMP</span></li>
+      <li><span class="t"><span class="l">Reconnect automatically</span><span class="s">Retries when the network drops</span></span><span class="v">On</span></li>
+      <li><span class="t"><span class="l">Record and clip</span><span class="s">Record on the console, take snapshots, clip and chat on Twitch</span></span><span class="v">While live</span></li>
+      <li><span class="t"><span class="l">Stream keys</span><span class="s">Saved on the console only. No servers, no analytics.</span></span><span class="v">Local</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="install" aria-labelledby="inst">
+  <div class="wrap split">
+    <div>
+      <h2 id="inst">Install</h2>
+      <p class="sub">On a PS4 running GoldHEN.</p>
+      <ol class="list">
+        <li><span class="n">1</span><span class="t"><span class="l">Download the .pkg</span><span class="s">From <a href="https://github.com/thedavidweng/orbiscast/releases/latest">GitHub Releases</a>. Check it against <code>SHA256SUMS.txt</code>.</span></span></li>
+        <li><span class="n">2</span><span class="t"><span class="l">Install with GoldHEN</span><span class="s">Turn on Plugin Loader, then open Package Installer.</span></span></li>
+        <li><span class="n">3</span><span class="t"><span class="l">Open OrbisCast</span><span class="s">Pick a destination and choose Go live.</span></span></li>
+      </ol>
+      <p class="note">On PS5, send <code>orbiscast-ps5.elf</code> to the ELF loader on port <code>9021</code>, then open <code>http://&lt;PS5 IP&gt;:7520</code>. Not yet tested on hardware; <a href="https://github.com/thedavidweng/orbiscast/issues">reports</a> are welcome.</p>
+    </div>
+    <div>
+      <h2 id="fw">Firmware</h2>
+      <p class="sub">Where it has been tested so far.</p>
+      <ul class="list" aria-labelledby="fw">
+        <li><span class="t"><span class="l">PS4 9.00</span><span class="s">Ran 8 h 50 min at 59.9 fps</span></span><span class="v status ok"><i class="dot"></i>Verified</span></li>
+        <li><span class="t"><span class="l">PS4 6.72 · 11.00 · 14.00 · 14.02</span><span class="s">Uses the upstream capture backend</span></span><span class="v status"><i class="dot"></i>Supported</span></li>
+        <li><span class="t"><span class="l">PS5</span><span class="s">Separate payload with native audio</span></span><span class="v status exp"><i class="dot"></i>Experimental</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="yt">
+  <div class="wrap prose">
+    <h2 id="yt">Signing in to YouTube</h2>
+    <p>Choose <b>Sign in with YouTube</b>. OrbisCast shows a code; enter it at <b>google.com/device</b> on any phone or computer and approve read-only access.</p>
+    <p>OrbisCast then reads your channel name and your channel's stream key, the same one YouTube Studio shows. It saves the stream address on your console and discards the access token. It never changes anything on your YouTube account. Details are in the <a href="privacy.html">privacy policy</a>.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Hold L1 + R1 + Touchpad in a game to open the quick menu</span>
+    <nav aria-label="Links">
+      <a href="https://github.com/thedavidweng/orbiscast">Source</a>
+      <a href="https://github.com/thedavidweng/orbiscast/issues">Issues</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/thedavidweng/orbiscast/blob/main/LICENSE">GPL-3.0</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+var tabs = document.querySelectorAll('.tab'), imgs = document.querySelectorAll('.screen img'), cap = document.querySelector('.caption'), panel = document.getElementById('p');
+var CAPS = [
+  ['App home', 'Launch the OrbisCast tile. Every setting, driven by the controller.'],
+  ['Quick menu', 'Hold L1 + R1 + Touchpad in any game. Go live, set the title, record or clip, then press ○ to return.'],
+  ['Web Studio', 'Open http://<PS4 IP>:7520 on a phone or laptop for a live preview and stream health.']
+];
+function show(i, focus){
+  tabs.forEach(function(t, j){ t.setAttribute('aria-selected', j === i); t.tabIndex = j === i ? 0 : -1; imgs[j].classList.toggle('on', j === i); });
+  panel.setAttribute('aria-labelledby', 't' + i);
+  cap.children[0].textContent = CAPS[i][0]; cap.children[1].textContent = CAPS[i][1];
+  if(focus) tabs[i].focus();
+}
+tabs.forEach(function(t, i){
+  t.onclick = function(){ show(i); };
+  t.onkeydown = function(e){ var d = {ArrowRight:1, ArrowLeft:-1}[e.key]; if(d){ e.preventDefault(); show((i + d + tabs.length) % tabs.length, true); } };
+});
+</script>
+</body>
+</html>
