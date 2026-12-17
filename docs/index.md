@@ -4,7 +4,7 @@ title: OrbisCast
 
 # OrbisCast
 
-OrbisCast is a free, open-source app for jailbroken PlayStation 4 and PlayStation 5 consoles. It streams gameplay straight from the console to Twitch, YouTube, Bilibili or any RTMP server, and records it on the console, with no capture card or PC.
+OrbisCast is a free, open-source homebrew app for PlayStation 4 and PlayStation 5 consoles running a homebrew enabler such as GoldHEN. It streams gameplay straight from the console to Twitch, YouTube, Bilibili or any RTMP server, and records it on the console, with no capture card or PC.
 
 ![OrbisCast app home on PS4](https://raw.githubusercontent.com/thedavidweng/orbiscast/main/assets/screenshots/app-home.png)
 
