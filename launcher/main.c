@@ -13,6 +13,8 @@
 #include <orbis/Sysmodule.h>
 #include <orbis/SystemService.h>
 #include <orbis/UserService.h>
+#include <orbis/VideoOut.h>
+#include <orbis/libkernel.h>
 
 typedef struct {
   OrbisCommonDialogBaseParam base;
@@ -36,7 +38,43 @@ _Static_assert(sizeof(oc_web_dialog_param_t) == 328, "web dialog param size");
 int sceWebBrowserDialogInitialize(void);
 int sceWebBrowserDialogOpen(oc_web_dialog_param_t *param);
 int sceWebBrowserDialogUpdateStatus(void);
+int sceWebBrowserDialogClose(void);
 int sceWebBrowserDialogTerminate(void);
+
+#define OC_VIDEO_WIDTH 1920
+#define OC_VIDEO_HEIGHT 1080
+#define OC_VIDEO_BYTES (OC_VIDEO_WIDTH * OC_VIDEO_HEIGHT * 4)
+#define OC_VIDEO_ALIGN 0x200000
+
+typedef struct {
+  int handle;
+  int frame;
+  void *memory;
+  off_t memory_off;
+  size_t memory_size;
+} oc_video_t;
+
+static oc_video_t g_video = {.handle = -1};
+
+static int video_init(void) {
+  g_video.handle = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
+  if (g_video.handle < 0) return -1;
+  g_video.memory_size = (OC_VIDEO_BYTES * 2 + OC_VIDEO_ALIGN - 1) / OC_VIDEO_ALIGN * OC_VIDEO_ALIGN;
+  if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video.memory_size, OC_VIDEO_ALIGN, 3, &g_video.memory_off) < 0) return -1;
+  if (sceKernelMapDirectMemory(&g_video.memory, g_video.memory_size, 0x33, 0, g_video.memory_off, OC_VIDEO_ALIGN) < 0) return -1;
+  memset(g_video.memory, 0, OC_VIDEO_BYTES * 2);
+  OrbisVideoOutBufferAttribute attr;
+  sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, OC_VIDEO_WIDTH, OC_VIDEO_HEIGHT, OC_VIDEO_WIDTH);
+  void *buffers[] = {g_video.memory, (char *)g_video.memory + OC_VIDEO_BYTES};
+  if (sceVideoOutRegisterBuffers(g_video.handle, 0, buffers, 2, &attr) < 0) return -1;
+  sceVideoOutSetFlipRate(g_video.handle, ORBIS_VIDEO_OUT_FLIP_60HZ);
+  return 0;
+}
+
+static void video_present(void) {
+  sceVideoOutSubmitFlip(g_video.handle, g_video.frame % 2, ORBIS_VIDEO_OUT_FLIP_VSYNC, g_video.frame);
+  g_video.frame++;
+}
 
 static int copy_file(const char *src, const char *dst) {
   int in = open(src, O_RDONLY);
@@ -155,15 +193,18 @@ static void show_notice(int32_t user_id, const char *text) {
 
   if (sceMsgDialogOpen(&param) >= 0) {
     while (sceMsgDialogUpdateStatus() == ORBIS_COMMON_DIALOG_STATUS_RUNNING) {
-      usleep(50000);
+      video_present();
+      usleep(16667);
     }
+    sceMsgDialogClose();
   }
   sceMsgDialogTerminate();
 }
 
 int main(void) {
-  sceSysmoduleLoadModule(ORBIS_SYSMODULE_WEB_BROWSER_DIALOG);
-  sceCommonDialogInitialize();
+  if (sceCommonDialogInitialize() < 0 || sceSysmoduleLoadModule(ORBIS_SYSMODULE_WEB_BROWSER_DIALOG) < 0) {
+    return 0;
+  }
   sceUserServiceInitialize(NULL);
 
   mkdir("/data/orbiscast", 0755);
@@ -177,10 +218,15 @@ int main(void) {
 
   int32_t user_id = 0;
   sceUserServiceGetInitialUser(&user_id);
+  if (video_init() < 0) {
+    sceSystemServiceLoadExec("exit", NULL);
+    return 0;
+  }
+  video_present();
 
   if (!daemon_up) {
     show_notice(user_id,
-                "OrbisCast daemon is not running.\nEnable GoldHEN BinLoader Server (port 9090) in GoldHEN Settings, then open OrbisCast again.");
+                "OrbisCast couldn't start.\nTurn on BinLoader Server in GoldHEN Settings, then open OrbisCast again.");
     sceSystemServiceLoadExec("exit", NULL);
     return 0;
   }
@@ -192,13 +238,15 @@ int main(void) {
   param.size = sizeof(param);
   param.mode = 1;
   param.user_id = user_id;
-  param.url = "http://127.0.0.1:7520/";
+  param.url = "http://127.0.0.1:7520/app";
 
   if (sceWebBrowserDialogInitialize() >= 0) {
     if (sceWebBrowserDialogOpen(&param) >= 0) {
       while (sceWebBrowserDialogUpdateStatus() == ORBIS_COMMON_DIALOG_STATUS_RUNNING) {
-        usleep(50000);
+        video_present();
+        usleep(16667);
       }
+      sceWebBrowserDialogClose();
     }
     sceWebBrowserDialogTerminate();
   }
