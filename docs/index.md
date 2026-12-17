@@ -4,7 +4,22 @@ title: OrbisCast
 
 # OrbisCast
 
-OrbisCast streams and records PS4 gameplay straight from the console, with no capture card or PC. It is free and open source.
+OrbisCast is a free, open-source app for jailbroken PlayStation 4 and PlayStation 5 consoles. It streams gameplay straight from the console to Twitch, YouTube, Bilibili or any RTMP server, and records it on the console, with no capture card or PC.
 
-- Source, downloads and setup: [github.com/thedavidweng/orbiscast](https://github.com/thedavidweng/orbiscast)
+![OrbisCast app home on PS4](https://raw.githubusercontent.com/thedavidweng/orbiscast/main/assets/screenshots/app-home.png)
+
+## How it works
+
+- **App home on the TV**: pick a destination, go live, record and change capture settings with the controller.
+- **Quick menu in games**: hold L1 + R1 + Touchpad to go live or end the broadcast without leaving the game.
+- **Web Studio**: open the console's address on a phone or laptop on the same network for a live preview and broadcast stats.
+
+## Signing in to YouTube
+
+To stream to YouTube, choose **Sign in with YouTube**. OrbisCast shows a code; you enter it at google.com/device on any phone or computer and approve read-only access. OrbisCast then reads your channel name and your channel's stream key from YouTube Studio, saves the stream address on your console and discards the access token. It never changes anything on your YouTube account. Details are in the [privacy policy](privacy.html).
+
+## Links
+
+- Source code, downloads and setup: [github.com/thedavidweng/orbiscast](https://github.com/thedavidweng/orbiscast)
 - [Privacy policy](privacy.html)
+- Questions and bug reports: [GitHub issues](https://github.com/thedavidweng/orbiscast/issues)
