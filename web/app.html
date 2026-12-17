@@ -26,7 +26,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 .cat.on{opacity:1;-webkit-transform:none;transform:none}
 .cat.on .ic{background:#26272B;border-color:rgba(255,255,255,.7)}
 .cat.on .lb{visibility:visible}
-.items{position:fixed;left:35rem;top:27.5rem;width:56rem}
+.items{position:fixed;left:35rem;top:27.5rem;bottom:8.5rem;width:56rem;overflow:hidden}
+.items.more{-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
 .item{display:flex;align-items:center;width:100%;margin:0 0 .5rem;padding:1.125rem 1.75rem;border:0;border-radius:1.125rem;background:transparent;color:#F7F8F8;font:inherit;text-align:left;cursor:pointer;outline:none}
 .item .t{flex:1;min-width:0}
 .item .l{display:block;font-size:1.75rem;font-weight:600}
@@ -39,16 +40,25 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 .typing .preview{display:block}
 .preview .l{display:block;font-size:1.375rem;color:#8A8F98}
 .preview .field{margin-top:.75rem;height:3.5rem;line-height:3.5rem;font-size:1.625rem}
+.signin{display:none;position:fixed;left:35rem;top:21.5rem;width:80rem}
+.signing .signin{display:block}
+.signing .cats,.signing .items,.signing .preview{display:none}
+.signin h1{margin:0;font-size:2.5rem;font-weight:600}
+.signin .k{display:block;margin-top:2.75rem;font-size:1.375rem;color:#8A8F98}
+.signin .url{display:block;margin-top:.5rem;font-size:2.25rem;font-weight:600}
+.signin .code{display:inline-block;vertical-align:middle;margin-top:.75rem;padding:1rem .95rem 1rem 1.75rem;border-radius:1.125rem;background:#1F2023;border:1px solid rgba(255,255,255,.14);font-size:4rem;font-weight:600;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+.signin .wait{display:inline-block;margin-left:2.5rem;vertical-align:middle;font-size:1.375rem;color:#8A8F98}
 .catch{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;z-index:9}
+.item:last-child{margin-bottom:0}
 .item.focus{background:#1F2023;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
 .item.focus .s,.item.focus .v{color:#D0D6E0}
 .item[aria-disabled=true] .l{color:#8A8F98}
 .foot{position:fixed;left:6rem;right:6rem;bottom:3.5rem;display:flex;align-items:center;font-size:1.375rem;color:#8A8F98}
 .foot span{display:flex;align-items:center;margin-left:2.5rem}
-.foot .save,.typing .foot .sel{display:none}
-.typing .foot .save{display:flex}
+.foot .save,.foot .cancel,.typing .foot .sel,.signing .foot .sel{display:none}
+.typing .foot .save,.signing .foot .cancel{display:flex}
 .foot svg{width:2.125rem;height:2.125rem;margin-right:.75rem}
-.note{position:fixed;left:35rem;bottom:8rem;font-size:1.375rem;color:#F7F8F8}
+.note{position:fixed;left:35rem;bottom:6rem;font-size:1.375rem;color:#F7F8F8}
 @media (prefers-reduced-motion:reduce){.cat{transition:opacity 150ms ease}}
 </style>
 </head>
@@ -63,12 +73,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 <div class="cats" id="cats"></div>
 <div class="preview" id="preview"></div>
 <div class="items" id="items"></div>
+<div class="signin" id="signin" role="dialog" aria-labelledby="signin-title">
+  <h1 id="signin-title"></h1>
+  <span class="k">On your phone or computer, go to</span>
+  <span class="url" id="signin-url"></span>
+  <span class="k">and enter this code</span>
+  <span class="code" id="signin-code"></span>
+  <span class="wait" id="signin-wait" role="status"></span>
+</div>
 <div class="note" id="note" role="status"></div>
 <div class="foot">
   <div>Hold L1 + R1 + Touchpad in a game to open the quick menu</div><span class="grow" style="margin:0"></span>
   <span class="sel"><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><circle cx="17" cy="17" r="7" fill="none" stroke="#D0D6E0" stroke-width="2.4"/></svg>Select</span>
   <span class="save"><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><path d="M11 11 L23 23 M23 11 L11 23" stroke="#D0D6E0" stroke-width="2.4" stroke-linecap="round"/></svg>Save</span>
+  <span class="cancel"><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><path d="M11 11 L23 23 M23 11 L11 23" stroke="#D0D6E0" stroke-width="2.4" stroke-linecap="round"/></svg>Cancel</span>
 </div>
+<script src="/oc/oauth.js"></script>
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -82,7 +102,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     About:'M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18z M12 11v5 M12 8h.01'
   };
   var CATS = ['Broadcast', 'Destination', 'Stream info', 'Capture', 'Controls', 'About'];
-  var status = {}, cfg = {}, rec = {}, settings = {}, recordings = [], cat = 0, item = 0, busy = false, noteTimer = null;
+  var status = {}, cfg = {}, rec = {}, settings = {}, recordings = [], cat = 0, item = 0, busy = false, noteTimer = null, signing = null;
 
   function clock(s){ s = s|0; var m = Math.floor(s%3600/60), x = s%60; return Math.floor(s/3600) + ':' + (m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x; }
   function getJSON(p){ return fetch(p, {cache:'no-store'}).then(function(r){ return r.json(); }); }
@@ -90,17 +110,34 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   function note(t){ $('note').textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(function(){ $('note').textContent = ''; }, 4500); }
   function twitch(){ return settings.twitch && settings.twitch.id ? settings.twitch : null; }
   function saveSettings(){ return post('/oc/settings?data=' + encodeURIComponent(JSON.stringify(settings))); }
-  function helix(method, path, body){
-    var a = twitch(); if(!a) return Promise.resolve(null);
-    var h = {'Authorization':'Bearer ' + a.token, 'Client-Id':a.cid}; if(body) h['Content-Type'] = 'application/json';
-    return fetch('https://api.twitch.tv/helix/' + path, {method:method, headers:h, body: body ? JSON.stringify(body) : undefined})
-      .then(function(r){ return r.status === 204 ? {} : r.ok ? r.json() : null; }).catch(function(){ return null; });
+  function helix(method, path, body){ return OrbisAuth.helix(settings, method, path, body); }
+
+  function setDest(name){ settings.dest = name; delete settings.twitch; delete settings.youtube; return saveSettings(); }
+
+  function keyItem(name, label){
+    var set = settings.dest === name && !settings.twitch && !settings.youtube;
+    return {l:label || name, s: set ? 'Selected · key saved on console' : 'Enter your ' + name + ' stream key', v: set ? 'Selected' : '', input:'password', placeholder:name + ' stream key',
+      submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(PRESETS[name] + v)).then(function(j){ if(!j.ok){ note('That key wasn\'t accepted.'); return; } return setDest(name).then(function(){ note(name + ' key saved on the console.'); }); }); }};
   }
 
-  function keyItem(name){
-    var set = settings.dest === name;
-    return {l:name, s: set ? 'Selected · key saved on console' : 'Enter your ' + name + ' stream key', v: set ? 'Selected' : 'Not set', input:'password', placeholder:name + ' stream key',
-      submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(PRESETS[name] + v)).then(function(j){ if(!j.ok){ note('That key wasn\'t accepted.'); return; } settings.dest = name; if(name !== 'Twitch') delete settings.twitch; return saveSettings().then(function(){ note(name + ' key saved on the console.'); }); }); }};
+  function signInItem(name){
+    var a = settings[name.toLowerCase()];
+    return {l: a ? name + ' · ' + (a.login ? '@' + a.login : a.name) : 'Sign in with ' + name, s: a ? 'Signed in · key synced to console' : 'Gets your stream key from your ' + name + ' account', v: a ? 'Selected' : '', run:function(){ startSignIn(name); return Promise.resolve(); }};
+  }
+
+  function startSignIn(name){
+    $('signin-title').textContent = 'Sign in to ' + name;
+    $('signin-url').textContent = $('signin-code').textContent = '';
+    $('signin-wait').textContent = 'Getting a code…';
+    document.body.className = 'signing';
+    var close = function(text){ signing = null; document.body.className = ''; if(text) note(text); refresh(); };
+    signing = OrbisAuth.signIn(name, function(code, url){
+      $('signin-url').textContent = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\?.*/, '');
+      $('signin-code').textContent = code;
+      $('signin-wait').textContent = 'Waiting for you to approve…';
+    });
+    signing.then(function(acct){ return OrbisAuth.apply(settings, acct).then(function(){ close('Signed in as ' + acct.name + '. Stream key saved on the console.'); }); })
+      .catch(function(e){ if(e.message !== 'cancelled') close(OrbisAuth.message(e)); });
   }
 
   function items(){
@@ -110,14 +147,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       [ {l: s.active ? 'End broadcast' : 'Go live', s: s.active ? (live ? 'Live on ' + (settings.dest || 'your server') + ' for ' + clock(s.uptime_s) : 'Connecting…') : s.standby ? 'Paused while Remote Play is connected' : s.configured ? 'Streams to ' + (settings.dest || 'your RTMP server') : 'Choose a destination first', off: !s.active && (!s.configured || s.standby), run:function(){ return (s.active ? post('/rtmp/stop') : post('/rtmp/start')).then(function(j){ if(!s.active && !j.ok) note('Couldn\'t go live. Check the stream key.'); }); }},
         {l:'Health', s: live ? (s.kbps / 1000).toFixed(1) + ' Mbps upload · ' + (s.frames_dropped || 0) + ' dropped frames' + (total ? ' (' + (100 * s.frames_dropped / total).toFixed(2) + '%)' : '') : (cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) + ' capture ready' : 'Waiting for capture')},
         {l:'Reconnect automatically', s:'Retries when the network drops', v: s.reconnects ? s.reconnects + ' so far' : 'On'} ],
-      [ tw ? {l:'Twitch · @' + tw.login, s:'Signed in · key synced to console', v: settings.dest === 'Twitch' ? 'Selected' : ''} : keyItem('Twitch'),
-        keyItem('YouTube'), keyItem('Bilibili'),
-        {l:'Custom RTMP', s:'Enter a full rtmp:// address with the key', v: settings.dest === 'Custom RTMP' ? 'Selected' : 'Not set', input:'text', placeholder:'rtmp://server/app/key',
-          submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(v)).then(function(j){ if(!j.ok){ note('That RTMP address isn\'t valid.'); return; } settings.dest = 'Custom RTMP'; delete settings.twitch; return saveSettings().then(function(){ note('Custom RTMP address saved on the console.'); }); }); }} ],
+      [ signInItem('Twitch'), signInItem('YouTube'), keyItem('Bilibili'),
+        {l:'Custom RTMP', s:'Enter a full rtmp:// address with the key', v: settings.dest === 'Custom RTMP' ? 'Selected' : '', input:'text', placeholder:'rtmp://server/app/key',
+          submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(v)).then(function(j){ if(!j.ok){ note('That RTMP address isn\'t valid.'); return; } return setDest('Custom RTMP').then(function(){ note('Custom RTMP address saved on the console.'); }); }); }},
+        keyItem('Twitch', 'Twitch stream key'), keyItem('YouTube', 'YouTube stream key') ],
       tw ? [ {l:'Title', s:'Shown on your Twitch channel', input:'text', value:settings.title || '', placeholder:'Stream title', submit:function(v){ settings.title = v; return helix('PATCH', 'channels?broadcaster_id=' + tw.id, {title:v}).then(function(r){ note(r ? 'Title updated.' : 'Couldn\'t update Twitch.'); }); }},
              {l:'Category', s:'Search by game name', input:'text', value:settings.game || '', placeholder:'Game', submit:function(v){ return helix('GET', 'search/categories?first=1&query=' + encodeURIComponent(v)).then(function(r){ if(!r || !r.data || !r.data[0]){ note('No category matches "' + v + '".'); return; } settings.game = r.data[0].name; return helix('PATCH', 'channels?broadcaster_id=' + tw.id, {game_id:r.data[0].id}).then(function(){ note('Category set to ' + r.data[0].name + '.'); }); }); }},
              {l:'Clip last 30 s', s: live ? 'Saves a clip on Twitch' : 'Available while live', off:!live, run:function(){ return helix('POST', 'clips?broadcaster_id=' + tw.id).then(function(c){ note(c && c.data ? 'Clip saved on Twitch.' : 'Couldn\'t create a clip.'); }); }} ]
-         : [ {l:'Sign in with Twitch', s:'Use Web Studio on your phone or laptop to sign in', v:''} ],
+         : [ {l:'Sign in with Twitch', s:'Edit the title and category and save clips', run:function(){ startSignIn('Twitch'); return Promise.resolve(); }} ],
       [ {l:'Record on console', s: rec.recording ? 'Recording · ' + clock(rec.recording_seconds) : 'Saves MP4 files on the console', v: rec.recording ? 'On' : 'Off', run:function(){ return post(rec.recording ? '/record/stop' : '/record/start'); }},
         {l:'Resolution', s: locked ? 'Locked while ' + (s.active ? 'live' : 'recording') : 'Select to switch', v: cfg.height ? cfg.height + 'p' : '—', off: locked || !(cfg.resolutions || []).length, run:function(){ var l = cfg.resolutions, n = l[(l.indexOf(cfg.height) + 1) % l.length]; return post('/capture/profile?height=' + n).then(function(){ return getJSON('/config.json'); }).then(function(c){ cfg = c; note('Resolution set to ' + n + 'p.'); }); }},
         {l:'Recordings', s: recordings.length ? recordings.length + ' on console · ' + (recordings.reduce(function(a, r){ return a + r.bytes; }, 0) / 1073741824).toFixed(1) + ' GB' : 'None yet', v:'Manage in Web Studio'} ],
@@ -141,6 +178,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   function draw(){
+    if(signing) return;
     drawCats();
     var list = items()[cat], box = $('items'), editing = document.activeElement && document.activeElement.tagName === 'INPUT';
     if(editing) return;
@@ -170,6 +208,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       if(it.v) b.appendChild(el('span', 'v', it.v));
       box.appendChild(b);
     });
+    var f = box.children[item]; box.scrollTop = f ? Math.max(0, f.offsetTop + f.offsetHeight - box.clientHeight) : 0;
+    box.className = 'items' + (box.scrollTop + box.clientHeight < box.scrollHeight ? ' more' : '');
     var s = status;
     $('top').className = 'top ' + (s.connected ? 'live' : s.standby || s.active ? 'wait' : s.configured ? 'ready' : '');
     $('state').textContent = s.standby ? 'Paused · Remote Play' : s.connected ? 'Live · ' + clock(s.uptime_s) : s.active ? 'Connecting…' : s.configured ? 'Ready · ' + (settings.dest || 'RTMP') : 'Not set up';
@@ -188,7 +228,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   document.addEventListener('keydown', function(e){
-    var k = e.keyCode, typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    var k = e.keyCode;
+    if(signing){ if(k === 27){ signing.cancel(); signing = null; document.body.className = ''; draw(); } return; }
+    var typing = document.activeElement && document.activeElement.tagName === 'INPUT';
     if(typing && k === 27){ document.activeElement.blur(); return; }
     if(typing && k !== 38 && k !== 40) return;
     if(k === 37 || k === 39){ e.preventDefault(); cat = Math.max(0, Math.min(CATS.length - 1, cat + (k === 39 ? 1 : -1))); item = 0; draw(); }
@@ -197,7 +239,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   });
   // In the PS4 browser ○ is a click at the pointer and ✕ arrives as Escape. A click selects the
   // highlighted row wherever the pointer is.
-  document.addEventListener('click', function(e){ if(e.target.id !== 'catch') activate(); });
+  document.addEventListener('click', function(e){ if(!signing && e.target.id !== 'catch') activate(); });
 
   Promise.all([getJSON('/oc/settings').catch(function(){ return {}; }), getJSON('/config.json').catch(function(){ return {}; }), getJSON('/recordings').catch(function(){ return []; })]).then(function(r){
     settings = r[0]; cfg = r[1]; recordings = r[2];

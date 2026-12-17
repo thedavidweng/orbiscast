@@ -16,7 +16,7 @@ Hardware H.264 and AAC encoded on the console. No capture card, no PC, no PSN.
 
 ## What you get
 
-**Web Studio** at `http://<PS4_IP>:7520/` on any phone or laptop on your network. Pick a destination, sign in with Twitch or paste a stream key, then go live. While live it shows the preview, uptime, upload rate, dropped frames and game audio, and lets you record on the console, take snapshots, clip and chat on Twitch.
+**Web Studio** at `http://<PS4_IP>:7520/` on any phone or laptop on your network. Pick a destination, sign in with Twitch or YouTube or paste a stream key, then go live. While live it shows the preview, uptime, upload rate, dropped frames and game audio, and lets you record on the console, take snapshots, clip and chat on Twitch.
 
 **Quick menu in any game.** Hold `L1 + R1 + Touchpad` to open one compact panel over the game: go live or end, change the Twitch title and category, record, clip. Press `○` to return to the game. Hold `L1 + R1 + L3` to go live or end without opening anything.
 
@@ -31,7 +31,7 @@ Hardware H.264 and AAC encoded on the console. No capture card, no PC, no PSN.
 - 1280×720 at 60 fps from the console's hardware encoder (`libSceAvcap`), no game-thread stalls.
 - 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
 - FLV over RTMP on its own non-blocking thread, with exponential-backoff reconnect.
-- Stream keys and Twitch sign-in are stored on the console with mode `0600`.
+- Stream keys and the Twitch sign-in are stored on the console with mode `0600`. YouTube sign-in only reads the stream key and keeps no token.
 - Native PS4 notifications for ready, live, reconnecting, ended and Remote Play standby.
 
 ---
@@ -71,7 +71,7 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
    ```sh
    socat -t 99999999 - TCP:<PS5_IP>:9021 < orbiscast-ps5.elf
    ```
-3. Open `http://<PS5_IP>:7520/` on your phone, PC, or PS5 browser to sign in to Twitch or save your RTMP key and click **Go Live**. PS5 captures both video and `pcm_f32le` system/game audio natively via `Avcap2` (no separate audio plugin required).
+3. Open `http://<PS5_IP>:7520/` on your phone, PC, or PS5 browser to sign in to Twitch or YouTube or save your RTMP key and click **Go Live**. PS5 captures both video and `pcm_f32le` system/game audio natively via `Avcap2` (no separate audio plugin required).
 
 ---
 
@@ -80,7 +80,7 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
 Open `http://<PS4_IP>:7520/` on a phone or laptop, or use the app home on the TV:
 
 1. Pick **Twitch**, **YouTube**, **Bilibili** or **Custom**.
-2. For Twitch, sign in at `twitch.tv/activate` with the code shown, or paste a stream key. For the others, paste the stream key. It is saved on the console in `/data/orbiscast/rtmp.cfg` with mode `0600`.
+2. For Twitch or YouTube, choose **Sign in**, then enter the code shown at `twitch.tv/activate` or `google.com/device` on any phone or computer. OrbisCast fetches the channel's stream key, the same one YouTube Studio shows. You can also paste a stream key, and for Bilibili and Custom RTMP that is the only way. The key is saved on the console in `/data/orbiscast/rtmp.cfg` with mode `0600`.
 3. Press **Go live**.
 
 The same controls are available over HTTP:
@@ -121,8 +121,10 @@ Requires a Linux/Docker builder with:
 - [`GoldHEN_Plugins_SDK`](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (`GOLDHEN_SDK`)
 - [`vo-aacenc`](https://github.com/mstorsjo/vo-aacenc) cross-compiled with `orbis-clang`
 
+YouTube sign-in needs a Google OAuth client of type **TV and Limited Input** with the YouTube Data API enabled. Pass its ID and secret to the build:
+
 ```sh
-bash scripts/build-release.sh
+ORBISCAST_GOOGLE_CLIENT_ID=<CLIENT_ID> ORBISCAST_GOOGLE_CLIENT_SECRET=<CLIENT_SECRET> bash scripts/build-release.sh
 ```
 
 Outputs `build/ps4/orbiscast-daemon.elf`, `build/ps4/orbiscast_audio_tap.prx`, `build/ps4/OrbisCast-v<VERSION>.pkg`, and `build/ps4/SHA256SUMS.txt`.
@@ -140,4 +142,4 @@ Outputs `build/ps4/orbiscast-daemon.elf`, `build/ps4/orbiscast_audio_tap.prx`, `
 
 ## License & Acknowledgments
 
-Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments. Twitch device sign-in was inspired by [BoneCast](https://github.com/Necrosiak/BoneCast). Upstream projects: `seregonwar/PBS-Payload`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`.
+Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments. Twitch and YouTube device sign-in follows [BoneCast](https://github.com/Necrosiak/BoneCast). Upstream projects: `seregonwar/PBS-Payload`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`.

@@ -70,6 +70,7 @@ html,body{margin:0;background:transparent;color:#F7F8F8;font-family:Inter,"SST",
     <span><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><circle cx="17" cy="17" r="7" fill="none" stroke="#D0D6E0" stroke-width="2.4"/></svg>Close</span>
   </div>
 </div>
+<script src="/oc/oauth.js"></script>
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -80,12 +81,7 @@ html,body{margin:0;background:transparent;color:#F7F8F8;font-family:Inter,"SST",
   function post(p){ return fetch(p, {method:'POST'}).then(function(r){ return r.json(); }).catch(function(){ return {ok:false}; }); }
   function note(t){ $('note').textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(function(){ $('note').textContent = ''; }, 4000); }
   function twitch(){ return settings.twitch && settings.twitch.id ? settings.twitch : null; }
-  function helix(method, path, body){
-    var a = twitch(); if(!a) return Promise.resolve(null);
-    var h = {'Authorization':'Bearer ' + a.token, 'Client-Id':a.cid}; if(body) h['Content-Type'] = 'application/json';
-    return fetch('https://api.twitch.tv/helix/' + path, {method:method, headers:h, body: body ? JSON.stringify(body) : undefined})
-      .then(function(r){ return r.status === 204 ? {} : r.ok ? r.json() : null; }).catch(function(){ return null; });
-  }
+  function helix(method, path, body){ return OrbisAuth.helix(settings, method, path, body); }
 
   function render(){
     var s = status, live = s.connected, state = s.standby ? 'Paused · Remote Play' : live ? 'Live · ' + clock(s.uptime_s) : s.active ? 'Connecting…' : s.configured ? 'Not live' : 'Not set up';
@@ -94,7 +90,7 @@ html,body{margin:0;background:transparent;color:#F7F8F8;font-family:Inter,"SST",
     $('live-label').textContent = s.active ? 'End broadcast' : 'Go live';
     $('live-value').textContent = s.active ? (live ? 'Live on ' + (settings.dest || 'your server') : 'Connecting…') : s.standby ? 'Paused for Remote Play' : s.configured ? 'Ready · ' + (settings.dest || 'RTMP') : 'Set up in the OrbisCast app';
     $('live').setAttribute('aria-disabled', String(!s.active && (!s.configured || s.standby)));
-    $('dest').textContent = settings.dest ? settings.dest + (twitch() ? ' · @' + settings.twitch.login : '') : 'Not set';
+    $('dest').textContent = settings.dest ? settings.dest + (twitch() ? ' · @' + settings.twitch.login : settings.youtube ? ' · ' + settings.youtube.name : '') : 'Not set';
     var locked = s.active || rec.recording;
     $('res').textContent = (cfg.height ? cfg.height + 'p' : '—') + (locked ? ' · locked while ' + (s.active ? 'live' : 'recording') : '');
     $('res-row').setAttribute('aria-disabled', String(!!locked || !(cfg.resolutions || []).length));

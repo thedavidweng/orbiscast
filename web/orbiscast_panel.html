@@ -145,15 +145,14 @@ body>main{display:none!important}
           <button type="button" data-dest="Bilibili" aria-pressed="false">Bilibili</button>
           <button type="button" data-dest="Custom" aria-pressed="false">Custom</button>
         </div>
-        <div class="stack" id="oc-twitch-signin">
-          <label class="field">Twitch Client ID<input type="text" id="oc-tw-cid" autocomplete="off" spellcheck="false" placeholder="From dev.twitch.tv/console/apps"></label>
-          <button class="btn primary" id="oc-tw-login">Sign in with Twitch</button>
-          <div class="stack" id="oc-tw-code" hidden>
-            <div class="small muted">On your phone or laptop, open <a id="oc-tw-link" href="https://www.twitch.tv/activate" target="_blank" rel="noopener">twitch.tv/activate</a> and enter:</div>
-            <div class="code" id="oc-tw-usercode">—</div>
-            <div class="small muted">Waiting for Twitch…</div>
+        <div class="stack" id="oc-signin">
+          <button class="btn primary" id="oc-login">Sign in with Twitch</button>
+          <div class="stack" id="oc-code" hidden>
+            <div class="small muted">Open <a id="oc-link" target="_blank" rel="noopener"></a> and enter:</div>
+            <div class="code" id="oc-usercode">—</div>
+            <div class="small muted" id="oc-wait">Waiting for you to approve…</div>
           </div>
-          <a href="#" class="small" id="oc-use-key">Use a Twitch stream key instead</a>
+          <a href="#" class="small" id="oc-use-key">Use a stream key instead</a>
         </div>
         <div class="stack" id="oc-key-form" hidden>
           <label class="field" id="oc-server-field" hidden>RTMP server<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmp://example.com/live/"></label>
@@ -191,13 +190,13 @@ body>main{display:none!important}
   </div>
   <div class="toast" id="oc-toast" role="status" hidden></div>
 </div>
+<script src="/oc/oauth.js"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
   const root = $('oc');
   const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
-  const TW_SCOPES = 'channel:read:stream_key channel:manage:broadcast clips:edit user:write:chat';
-  let settings = {}, status = {}, pick = 'Twitch', editing = false, pollTimer = null, chatWs = null, toastTimer = null;
+  let settings = {}, status = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null;
 
   function toast(text){
     const t = $('oc-toast'); t.textContent = text; t.hidden = false;
@@ -208,12 +207,7 @@ body>main{display:none!important}
   async function loadSettings(){ const r = await fetch('/oc/settings', {cache:'no-store'}); settings = r.ok ? await r.json() : {}; }
   function saveSettings(){ return post('/oc/settings?data=' + encodeURIComponent(JSON.stringify(settings))); }
 
-  async function helix(method, path, body){
-    const a = settings.twitch; if(!a || !a.token) return null;
-    const r = await fetch('https://api.twitch.tv/helix/' + path, {method, headers: Object.assign({'Authorization':'Bearer ' + a.token, 'Client-Id':a.cid}, body ? {'Content-Type':'application/json'} : {}), body: body ? JSON.stringify(body) : undefined});
-    if(r.status === 401){ toast('Twitch sign-in expired. Sign in again.'); return null; }
-    return r.status === 204 ? {} : r.json().catch(() => null);
-  }
+  function helix(method, path, body){ return settings.twitch ? OrbisAuth.helix(settings, method, path, body) : Promise.resolve(null); }
 
   // Move the console player, recorder and settings from the base page into this layout.
   function adopt(){
@@ -234,7 +228,7 @@ body>main{display:none!important}
   }
 
   function render(){
-    const s = status, dest = settings.dest, tw = settings.twitch && settings.twitch.login;
+    const s = status, dest = settings.dest, tw = settings.twitch && settings.twitch.login, yt = settings.youtube && settings.youtube.name;
     const state = s.standby ? 'standby' : s.connected ? 'live' : s.active ? 'connecting' : s.configured ? 'ready' : 'setup';
     root.dataset.state = state;
     $('oc-pill').textContent = {standby:'Paused · Remote Play', live:'Live · ' + clock(s.uptime_s), connecting:'Connecting…', ready:'Ready', setup:'Not set up'}[state];
@@ -257,12 +251,14 @@ body>main{display:none!important}
     $('oc-chat-card').hidden = !tw;
     $('oc-clip').hidden = !tw;
     $('oc-clip').disabled = !s.connected;
-    $('oc-dest-name').textContent = tw ? 'Twitch · @' + settings.twitch.login : (dest || 'Custom RTMP');
+    $('oc-dest-name').textContent = tw ? 'Twitch · @' + tw : yt ? 'YouTube · ' + yt : (dest || 'Custom RTMP');
     $('oc-dest-initial').textContent = (dest || 'R').charAt(0);
-    $('oc-dest-sub').textContent = tw ? 'Signed in · key synced to console' : 'Key saved on console';
+    $('oc-dest-sub').textContent = tw || yt ? 'Signed in · key synced to console' : 'Key saved on console';
     document.querySelectorAll('#oc .seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dest === pick)));
-    $('oc-twitch-signin').hidden = pick !== 'Twitch' || settings.twitchKeyMode;
-    $('oc-key-form').hidden = pick === 'Twitch' && !settings.twitchKeyMode;
+    const oauth = pick === 'Twitch' || pick === 'YouTube';
+    $('oc-signin').hidden = !oauth || keyMode;
+    $('oc-login').textContent = 'Sign in with ' + pick;
+    $('oc-key-form').hidden = oauth && !keyMode;
     $('oc-server-field').hidden = pick !== 'Custom';
   }
 
@@ -280,8 +276,8 @@ body>main{display:none!important}
     refresh();
   };
 
-  document.querySelectorAll('#oc .seg button').forEach(b => b.onclick = () => { pick = b.dataset.dest; settings.twitchKeyMode = false; render(); });
-  $('oc-use-key').onclick = e => { e.preventDefault(); settings.twitchKeyMode = true; render(); };
+  document.querySelectorAll('#oc .seg button').forEach(b => b.onclick = () => { pick = b.dataset.dest; keyMode = false; stopSignIn(); render(); });
+  $('oc-use-key').onclick = e => { e.preventDefault(); keyMode = true; stopSignIn(); render(); };
   $('oc-change').onclick = () => { editing = true; pick = settings.dest && PRESETS[settings.dest] !== undefined ? settings.dest : 'Twitch'; render(); };
 
   $('oc-save').onclick = async () => {
@@ -291,54 +287,41 @@ body>main{display:none!important}
     const j = await post('/rtmp/config?url=' + encodeURIComponent(url));
     if(!j.ok){ toast('That RTMP address isn\'t valid. Check the server and key.'); return; }
     settings.dest = pick === 'Custom' ? 'Custom RTMP' : pick;
-    if(pick !== 'Twitch') delete settings.twitch;
-    delete settings.twitchKeyMode;
+    delete settings.twitch; delete settings.youtube; keyMode = false;
     await saveSettings();
     $('oc-key').value = ''; editing = false;
     toast(settings.dest + ' key saved on the console.');
     refresh();
   };
 
-  $('oc-tw-login').onclick = async () => {
-    const cid = $('oc-tw-cid').value.trim();
-    if(!cid){ toast('Enter your Twitch Client ID first.'); return; }
-    const r = await fetch('https://id.twitch.tv/oauth2/device', {method:'POST', body:new URLSearchParams({client_id:cid, scopes:TW_SCOPES})});
-    const d = await r.json().catch(() => ({}));
-    if(!d.device_code){ toast('Twitch didn\'t accept that Client ID. Check it on dev.twitch.tv.'); return; }
-    $('oc-tw-code').hidden = false;
-    $('oc-tw-usercode').textContent = d.user_code;
-    $('oc-tw-link').href = d.verification_uri || 'https://www.twitch.tv/activate';
-    clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
-      const tr = await fetch('https://id.twitch.tv/oauth2/token', {method:'POST', body:new URLSearchParams({client_id:cid, scopes:TW_SCOPES, device_code:d.device_code, grant_type:'urn:ietf:params:oauth:grant-type:device_code'})});
-      const td = await tr.json().catch(() => ({}));
-      if(!tr.ok || !td.access_token) return;
-      clearInterval(pollTimer);
-      $('oc-tw-code').hidden = true;
-      settings.twitch = {cid, token:td.access_token, refresh:td.refresh_token || ''};
-      await syncTwitch(true);
-    }, Math.max(5, d.interval || 5) * 1000);
+  function stopSignIn(){ if(signing){ signing.cancel(); signing = null; } $('oc-code').hidden = true; }
+
+  $('oc-login').onclick = async () => {
+    const service = pick;
+    stopSignIn();
+    signing = OrbisAuth.signIn(service, (code, url) => {
+      $('oc-usercode').textContent = code;
+      $('oc-link').href = url;
+      $('oc-link').textContent = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\?.*/, '');
+      $('oc-code').hidden = false;
+    });
+    try{
+      const acct = await signing;
+      await OrbisAuth.apply(settings, acct);
+      signing = null; editing = false; $('oc-code').hidden = true;
+      toast('Signed in as ' + acct.name + '. Stream key saved on the console.');
+      refresh(); syncTwitch();
+    }catch(e){
+      if(e.message === 'cancelled') return;
+      stopSignIn(); toast(OrbisAuth.message(e));
+    }
   };
 
-  async function syncTwitch(fresh){
-    const a = settings.twitch; if(!a || !a.token) return;
-    $('oc-tw-cid').value = a.cid;
-    const u = await helix('GET', 'users');
-    if(!u || !u.data || !u.data[0]) return;
-    a.id = u.data[0].id; a.login = u.data[0].login;
-    if(fresh){
-      const sk = await helix('GET', 'streams/key?broadcaster_id=' + encodeURIComponent(a.id));
-      if(sk && sk.data && sk.data[0]){
-        await post('/rtmp/config?url=' + encodeURIComponent(PRESETS.Twitch + sk.data[0].stream_key));
-        settings.dest = 'Twitch'; editing = false;
-        await saveSettings();
-        toast('Signed in as @' + a.login + '. Stream key saved on the console.');
-      }
-    }
+  async function syncTwitch(){
+    const a = settings.twitch; if(!a) return;
     const ch = await helix('GET', 'channels?broadcaster_id=' + encodeURIComponent(a.id));
     if(ch && ch.data && ch.data[0]){ $('oc-title').value = ch.data[0].title || ''; $('oc-game').value = ch.data[0].game_name || ''; }
     connectChat(a.login);
-    refresh();
   }
 
   $('oc-apply').onclick = async () => {
@@ -384,9 +367,8 @@ body>main{display:none!important}
     adopt();
     fetch('/config.json', {cache:'no-store'}).then(r => r.json()).then(c => { $('oc-console').textContent = (c.platform || 'Console') + ' · ' + c.height + 'p' + Math.round(c.fps || 60) + ' · Hardware H.264'; }).catch(() => {});
     await loadSettings().catch(() => {});
-    if(settings.twitch && settings.twitch.cid) $('oc-tw-cid').value = settings.twitch.cid;
     await refresh();
-    syncTwitch(false);
+    syncTwitch();
     setInterval(refresh, 1500);
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

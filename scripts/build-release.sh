@@ -9,6 +9,10 @@ VERSION=${ORBISCAST_VERSION:-0.1.0}
 APP_VER=${ORBISCAST_APP_VER:-01.00}
 CONTENT_ID="IV0000-ORBC00001_00-ORBISCAST0000000"
 
+: "${ORBISCAST_GOOGLE_CLIENT_ID:?Set ORBISCAST_GOOGLE_CLIENT_ID and ORBISCAST_GOOGLE_CLIENT_SECRET to a Google TV and Limited Input OAuth client (see README)}"
+: "${ORBISCAST_GOOGLE_CLIENT_SECRET:?Set ORBISCAST_GOOGLE_CLIENT_SECRET (see README)}"
+export ORBISCAST_GOOGLE_CLIENT_ID ORBISCAST_GOOGLE_CLIENT_SECRET
+
 if [[ ! -d "$PBS_SRC/payload" ]]; then
   echo "Missing PBS-Payload checkout at $PBS_SRC" >&2
   exit 1
@@ -38,12 +42,14 @@ python3 - "$TMP_STAGE/payload/src/common/http/server.c" \
           "$ROOT/assets/brand/favicon.svg" \
           "$ROOT/web/overlay.html" \
           "$ROOT/web/app.html" \
+          "$ROOT/web/oauth.js" \
           "$TMP_STAGE/payload/src/ps4_stream/orbiscast_pages.h" << 'PY'
+import os
 import re
 import sys
 import urllib.parse
 
-srv_path, bld_path, kw_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, pages_path = sys.argv[1:11]
+srv_path, bld_path, kw_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, oauth_path, pages_path = sys.argv[1:12]
 
 # 1. Inject OrbisCast RTMP panel into embedded Web UI
 html = open(html_path, "r", encoding="utf-8").read()
@@ -71,10 +77,16 @@ def oc_c_escape(text):
 
 overlay = oc_c_escape(open(overlay_path, "r", encoding="utf-8").read())
 app = oc_c_escape(open(app_path, "r", encoding="utf-8").read())
+oauth = open(oauth_path, "r", encoding="utf-8").read()
+for name in ("ORBISCAST_GOOGLE_CLIENT_ID", "ORBISCAST_GOOGLE_CLIENT_SECRET"):
+    assert oauth.count("@" + name + "@") == 1
+    oauth = oauth.replace("@" + name + "@", os.environ[name])
+oauth = oc_c_escape(oauth)
 open(pages_path, "w", encoding="utf-8").write(
     "#pragma once\n"
     'static const char OC_OVERLAY_HTML[] = "' + overlay + '";\n'
     'static const char OC_APP_HTML[] = "' + app + '";\n'
+    'static const char OC_OAUTH_JS[] = "' + oauth + '";\n'
 )
 
 # 2. Ensure FW 9.00 verified SDK copyin fallback in kernel_write.c
@@ -196,6 +208,8 @@ rtmp_routes = route_anchor + """
     reply(fd, "text/html; charset=utf-8", OC_OVERLAY_HTML, sizeof(OC_OVERLAY_HTML) - 1);
   } else if (!strcmp(method, "GET") && !strcmp(path, "/app")) {
     reply(fd, "text/html; charset=utf-8", OC_APP_HTML, sizeof(OC_APP_HTML) - 1);
+  } else if (!strcmp(method, "GET") && !strcmp(path, "/oc/oauth.js")) {
+    reply(fd, "text/javascript; charset=utf-8", OC_OAUTH_JS, sizeof(OC_OAUTH_JS) - 1);
   } else if (!strcmp(method, "GET") && !strcmp(path, "/oc/settings")) {
     FILE *settings_file = fopen("/data/orbiscast/settings.json", "rb");
     if (!settings_file) {
