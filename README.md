@@ -50,15 +50,13 @@ It doesn't need Sony's servers. PS5 support is experimental.
 
 ### Option 1: PS4 `.pkg` App (Recommended)
 
-1. Download `OrbisCast-v<VERSION>.pkg` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases) and verify `SHA256SUMS.txt`.
-2. Ensure **GoldHEN** is active with **Plugin Loader** and **BinLoader Server (`9090`)** enabled.
-3. Install `OrbisCast-v<VERSION>.pkg` via **GoldHEN → Package Installer** (USB or `/data/pkg`) or Remote Package Installer.
-4. Launch **OrbisCast** from the PS4 home screen:
-   - Installs `orbiscast_audio_tap.prx` into `/data/GoldHEN/plugins/` and registers it in `/data/GoldHEN/plugins.ini`.
-   - Starts `orbiscast-daemon.elf` in the background on port `7520`.
-   - Opens the OrbisCast app home on the TV.
+1. Download `OrbisCast-v<VERSION>.pkg` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases).
+2. Copy it to your PS4 and install it like any other homebrew `.pkg`, for example with GoldHEN's Package Installer.
+3. Open **OrbisCast** from the home screen.
 
-### Option 2: PS4 Direct Payload (BinLoader `9090`)
+If OrbisCast says it couldn't start, turn on **BinLoader Server** in GoldHEN Settings and open it again.
+
+### Option 2: PS4 Direct Payload (for development)
 
 Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then open `http://<PS4_IP>:7520/` from any browser on your LAN.
 
