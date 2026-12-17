@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <radialGradient id="bg" cx="1720" cy="740" r="1400" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#18191C"/><stop offset=".6" stop-color="#0E0F11"/><stop offset="1" stop-color="#08090A"/></radialGradient>
+    <radialGradient id="sphere" cx="1650" cy="650" r="178.25" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A2B30"/><stop offset=".7" stop-color="#16171A"/><stop offset="1" stop-color="#0F1012"/></radialGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="11" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .04 0"/>
+      <feComposite in2="SourceGraphic" operator="in"/></filter>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <g><path transform="translate(1720 740) rotate(-24) scale(3.1)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="2.5" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(4.495)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.11" stroke-width="1.8" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(6.2)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.06" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(8.370000000000001)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.035" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g>
+  <circle cx="1720" cy="740" r="142.6" fill="url(#sphere)"/>
+  <circle cx="1720" cy="740" r="142.6" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1.5"/>
+  <g><path transform="translate(1720 740) rotate(-24) scale(3.1)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="2.5" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(4.495)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.11" stroke-width="1.8" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(6.2)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.06" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(8.370000000000001)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.035" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g>
+  <rect width="1920" height="1080" fill="#000" filter="url(#grain)"/>
+</svg>

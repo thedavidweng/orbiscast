@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E1F22"/><stop offset="1" stop-color="#0B0C0D"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".28" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="11" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .05 0"/>
+      <feComposite in2="SourceGraphic" operator="in"/></filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#tile)"/>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <rect width="512" height="512" fill="#000" filter="url(#grain)"/>
+  <defs>
+    <mask id="i-cut" maskUnits="userSpaceOnUse" x="-4096" y="-4096" width="8192" height="8192">
+      <rect x="-4096" y="-4096" width="8192" height="8192" fill="#fff"/>
+      <path transform="translate(256 262) rotate(-24) scale(1.62)" d="M-108 0 A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/>
+    </mask>
+    <mask id="i-back" maskUnits="userSpaceOnUse" x="-4096" y="-4096" width="8192" height="8192">
+      <rect x="-4096" y="-4096" width="8192" height="8192" fill="#fff"/>
+      <circle cx="256" cy="262" r="92.34" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="256" cy="262" r="74.52000000000001" fill="#F7F8F8" mask="url(#i-cut)"/>
+  <g mask="url(#i-back)"><path transform="translate(256 262) rotate(-24) scale(1.62)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></g>
+  <path transform="translate(256 262) rotate(-24) scale(1.62)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/>
+</svg>
