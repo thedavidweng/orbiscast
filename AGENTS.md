@@ -19,3 +19,11 @@ mise run gate
 ```
 
 The gate compiles and runs C11 host tests, checks C syntax and formatting invariants, and validates the agent-entrypoint layout.
+
+## Testing on a console
+
+A jailbreak is not persistent: a reboot can cost the test setup. Never do anything that could force one.
+
+- Never open an empty connection to GoldHEN BinLoader (`9090`), including port checks; it exits on a 0-byte connection. Only connect to send a payload.
+- Never stop or kill the daemon. Its teardown runs inside `SceRemotePlay` and has left Remote Play crashing until reboot.
+- Check that Remote Play still connects before and after any change that touches capture, Avcap or `SceRemotePlay`.
