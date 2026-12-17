@@ -3,7 +3,7 @@
 <img src="assets/banner.png" alt="OrbisCast" width="100%" />
 
 **Stream from a jailbroken PS4 or PS5 straight to Twitch, YouTube, Bilibili or any RTMP server.**<br>
-It doesn't need Sony's servers. PS5 support is experimental.
+PS5 support is experimental.
 
 [![Release](https://img.shields.io/github/v/release/thedavidweng/orbiscast?style=flat-square&color=111214&labelColor=1F2023)](https://github.com/thedavidweng/orbiscast/releases)
 [![PS4](https://img.shields.io/badge/PS4-GoldHEN-111214?style=flat-square&labelColor=1F2023)](#firmware-support)
@@ -51,7 +51,7 @@ It doesn't need Sony's servers. PS5 support is experimental.
 ### Option 1: PS4 `.pkg` App (Recommended)
 
 1. Download `OrbisCast-v<VERSION>.pkg` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases).
-2. Copy it to your PS4 and install it like any other homebrew `.pkg`, for example with GoldHEN's Package Installer.
+2. Copy it to your PS4 and install it.
 3. Open **OrbisCast** from the home screen.
 
 If OrbisCast says it couldn't start, turn on **BinLoader Server** in GoldHEN Settings and open it again.
