@@ -252,6 +252,15 @@ srv = srv.replace(route_anchor, rtmp_routes, 1)
 stop_anchor = "void pbs_h264_server_stop(void) {"
 assert stop_anchor in srv
 srv = srv.replace(stop_anchor, stop_anchor + "\n  ps4_rtmp_bridge_stop();\n  orbiscast_audio_udp_stop();", 1)
+# Exiting the daemon runs the capture teardown inside SceRemotePlay, which left
+# Remote Play crashing until the console rebooted. Remove the HTTP route that
+# exits the daemon; it keeps running until the console powers off.
+stop_route = """  } else if (!strcmp(method, "POST") && !strcmp(path, "/stop")) {
+    reply(fd, "application/json", "{}", 2);
+    pbs_h264_server_stop();
+"""
+assert stop_route in srv
+srv = srv.replace(stop_route, "", 1)
 open(srv_path, "w", encoding="utf-8").write(srv)
 
 # 4. Add OrbisCast sources + vo-aacenc flags to payload/build.sh (both PS4 & PS5)

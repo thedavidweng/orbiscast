@@ -75,7 +75,6 @@ body>main{display:none!important}
 #oc .storage-settings{max-width:none;margin:0;padding:0;border:0;background:none}
 #oc .storage-settings input{height:40px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text)}
 #oc .storage-settings p{color:var(--oc-muted)}
-#oc #stop{height:40px;padding:0 16px;border-radius:10px;border:1px solid rgba(235,87,87,.35);background:transparent;color:#FF9B9B;font-size:14px}
 #oc .chat{height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 #oc .chat b{color:var(--oc-soft);font-weight:600}
 #oc .chat:empty:before{content:"No messages yet";color:var(--oc-faint)}
@@ -132,7 +131,6 @@ body>main{display:none!important}
           <div class="stack" style="margin-top:12px">
             <div id="oc-slot-profile"></div>
             <div id="oc-slot-storage"></div>
-            <div class="row" style="flex-wrap:wrap"><span id="oc-slot-stop"></span><span class="muted small">Ends the preview and frees the encoder. Opening this page starts it again.</span></div>
           </div>
         </details>
       </div>
@@ -226,14 +224,12 @@ body>main{display:none!important}
     move('#record-info', 'oc-slot-recinfo');
     move('#recordings', 'oc-slot-recordings');
     move('details.storage-settings', 'oc-slot-storage');
-    move('#stop', 'oc-slot-stop');
     const rec = $('oc-slot-record');
     ['snapshot','download','record'].forEach(id => { const el = $(id); if(el) rec.parentNode.insertBefore(el, rec); });
     rec.remove();
     document.querySelectorAll('body>main dialog').forEach(d => root.append(d));
     const pc = $('profile-controls'); if(pc){ pc.hidden = false; }
     const sd = document.querySelector('#oc details.storage-settings'); if(sd){ sd.open = true; sd.querySelector('summary').hidden = true; }
-    $('stop').textContent = 'Stop preview';
     document.title = 'OrbisCast Web Studio';
   }
 

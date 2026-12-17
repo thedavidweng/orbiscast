@@ -226,7 +226,7 @@ int main(void) {
 
   if (!daemon_up) {
     show_notice(user_id,
-                "OrbisCast couldn't start.\nTurn on BinLoader Server in GoldHEN Settings, then open OrbisCast again.");
+                "OrbisCast couldn't start.\nIf Remote Play is connected, disconnect it first. Otherwise turn on BinLoader Server in GoldHEN Settings. Then open OrbisCast again.");
     sceSystemServiceLoadExec("exit", NULL);
     return 0;
   }
