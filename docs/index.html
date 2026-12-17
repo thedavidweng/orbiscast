@@ -144,13 +144,13 @@ footer nav a{transition:color .2s ease}
 
 <section aria-labelledby="where">
   <div class="wrap">
-    <h2 id="where">Three ways to run it</h2>
-    <p class="sub">The same broadcast, from the TV, from inside a game, or from your phone.</p>
+    <h2 id="where">Three ways to control it</h2>
+    <p class="sub">OrbisCast runs on the console. Control it from the TV, from inside a game, or from a browser.</p>
 
     <div class="tabs" role="tablist" aria-label="Screens">
       <button class="tab" role="tab" id="t0" aria-controls="p" aria-selected="true"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v12H3z M8 21h8 M12 17v4"/></svg></span><span class="lb">On the TV</span></button>
       <button class="tab" role="tab" id="t1" aria-controls="p" aria-selected="false" tabindex="-1"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-5.2 2L14 14h-4l-1.8 2A3 3 0 0 1 3 14v-2a3 3 0 0 1 3-3z M8 11v2 M7 12h2 M16 12h.01"/></svg></span><span class="lb">In a game</span></button>
-      <button class="tab" role="tab" id="t2" aria-controls="p" aria-selected="false" tabindex="-1"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2"/></svg></span><span class="lb">On your phone</span></button>
+      <button class="tab" role="tab" id="t2" aria-controls="p" aria-selected="false" tabindex="-1"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2"/></svg></span><span class="lb">In a browser</span></button>
     </div>
 
     <div id="p" role="tabpanel" aria-labelledby="t0">
@@ -159,7 +159,7 @@ footer nav a{transition:color .2s ease}
         <img src="img/quick-menu.webp" width="1600" height="900" alt="OrbisCast quick menu over a game, live on Twitch, with title, category, recording and clip options" loading="lazy">
         <img src="img/web-studio.webp" width="1600" height="1000" alt="Web Studio in a browser with live preview, upload rate, dropped frames and game audio" loading="lazy">
       </div>
-      <p class="caption" aria-live="polite"><b>App home</b><span>Launch the OrbisCast tile. Every setting, driven by the controller.</span></p>
+      <p class="caption" aria-live="polite"><b>App home</b><span>Open OrbisCast from the home screen and change any setting with the controller.</span></p>
     </div>
   </div>
 </section>
@@ -173,8 +173,8 @@ footer nav a{transition:color .2s ease}
       <li><span class="t"><span class="l">Game audio</span><span class="s">48 kHz stereo, encoded on the console</span></span><span class="v">AAC · 128 kbps</span></li>
       <li><span class="t"><span class="l">Destinations</span><span class="s">Sign in with Twitch or YouTube, or paste a stream key</span></span><span class="v">Twitch · YouTube · Bilibili · RTMP</span></li>
       <li><span class="t"><span class="l">Reconnect automatically</span><span class="s">Retries when the network drops</span></span><span class="v">On</span></li>
-      <li><span class="t"><span class="l">Record and clip</span><span class="s">Record on the console, take snapshots, clip and chat on Twitch</span></span><span class="v">While live</span></li>
-      <li><span class="t"><span class="l">Stream keys</span><span class="s">Saved only on the console. Nothing is sent to the developers.</span></span><span class="v">Local</span></li>
+      <li><span class="t"><span class="l">Record and clip</span><span class="s">Record and take snapshots on the console. Clip and chat when live on Twitch.</span></span><span class="v">On console</span></li>
+      <li><span class="t"><span class="l">Privacy</span><span class="s">Stream keys and sign-ins stay on the console. OrbisCast has no servers of its own.</span></span><span class="v">On console</span></li>
     </ul>
   </div>
 </section>
@@ -186,18 +186,18 @@ footer nav a{transition:color .2s ease}
       <p class="sub">On a PS4 running GoldHEN.</p>
       <ol class="list">
         <li><span class="n">1</span><span class="t"><span class="l">Download the .pkg</span><span class="s">From <a href="https://github.com/thedavidweng/orbiscast/releases/latest">GitHub Releases</a>. Check it against <code>SHA256SUMS.txt</code>.</span></span></li>
-        <li><span class="n">2</span><span class="t"><span class="l">Install with GoldHEN</span><span class="s">Turn on Plugin Loader, then open Package Installer.</span></span></li>
+        <li><span class="n">2</span><span class="t"><span class="l">Install with GoldHEN</span><span class="s">Turn on Plugin Loader and BinLoader Server, then install the .pkg with Package Installer.</span></span></li>
         <li><span class="n">3</span><span class="t"><span class="l">Open OrbisCast</span><span class="s">Pick a destination and choose Go live.</span></span></li>
       </ol>
       <p class="note">On PS5, send <code>orbiscast-ps5.elf</code> to the ELF loader on port <code>9021</code>, then open <code>http://&lt;PS5 IP&gt;:7520</code>. Not yet tested on hardware; <a href="https://github.com/thedavidweng/orbiscast/issues">reports</a> are welcome.</p>
     </div>
     <div>
       <h2 id="fw">Firmware</h2>
-      <p class="sub">Where it has been tested so far.</p>
+      <p class="sub">Only PS4 9.00 has been tested on a console so far.</p>
       <ul class="list" aria-labelledby="fw">
         <li><span class="t"><span class="l">PS4 9.00</span><span class="s">Ran 8 h 50 min at 59.9 fps</span></span><span class="v status ok"><i class="dot"></i>Verified</span></li>
-        <li><span class="t"><span class="l">PS4 6.72 · 11.00 · 14.00 · 14.02</span><span class="s">Uses the upstream capture backend</span></span><span class="v status"><i class="dot"></i>Supported</span></li>
-        <li><span class="t"><span class="l">PS5</span><span class="s">Separate payload with native audio</span></span><span class="v status exp"><i class="dot"></i>Experimental</span></li>
+        <li><span class="t"><span class="l">PS4 6.72 · 11.00 · 14.00 · 14.02</span><span class="s">Should work, not yet tested on a console</span></span><span class="v status"><i class="dot"></i>Supported</span></li>
+        <li><span class="t"><span class="l">PS5</span><span class="s">Separate payload, not yet tested on a console</span></span><span class="v status exp"><i class="dot"></i>Experimental</span></li>
       </ul>
     </div>
   </div>
@@ -226,9 +226,9 @@ footer nav a{transition:color .2s ease}
 <script>
 var tabs = document.querySelectorAll('.tab'), imgs = document.querySelectorAll('.screen img'), cap = document.querySelector('.caption'), panel = document.getElementById('p');
 var CAPS = [
-  ['App home', 'Launch the OrbisCast tile. Every setting, driven by the controller.'],
-  ['Quick menu', 'Hold L1 + R1 + Touchpad in any game. Go live, set the title, record or clip, then press ○ to return.'],
-  ['Web Studio', 'Open http://<PS4 IP>:7520 on a phone or laptop for a live preview and stream health.']
+  ['App home', 'Open OrbisCast from the home screen and change any setting with the controller.'],
+  ['Quick menu', 'Hold L1 + R1 + Touchpad in any game to go live, record, or change the Twitch title. Press ○ to return.'],
+  ['Web Studio', 'Open http://<PS4 IP>:7520 on a phone or laptop to set up, go live and watch a preview.']
 ];
 var sec = panel.parentNode;
 function show(i, focus){
