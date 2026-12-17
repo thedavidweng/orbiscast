@@ -2,8 +2,8 @@
 
 <img src="assets/banner.png" alt="OrbisCast" width="100%" />
 
-**Live-stream a jailbroken PS4 straight to Twitch, YouTube, Bilibili or any RTMP server.**<br>
-Hardware H.264 and AAC, encoded and sent by the console itself.
+**Stream from a jailbroken PS4 or PS5 straight to Twitch, YouTube, Bilibili or any RTMP server.**<br>
+It doesn't need Sony's servers. PS5 support is experimental.
 
 [![Release](https://img.shields.io/github/v/release/thedavidweng/orbiscast?style=flat-square&color=111214&labelColor=1F2023)](https://github.com/thedavidweng/orbiscast/releases)
 [![PS4](https://img.shields.io/badge/PS4-GoldHEN-111214?style=flat-square&labelColor=1F2023)](#firmware-support)
