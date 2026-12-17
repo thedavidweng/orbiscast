@@ -17,7 +17,7 @@ The stream key and the Twitch sign-in are stored only on your console, in a file
 
 ## Removing access
 
-Delete the destination in OrbisCast or uninstall it to remove everything it stored. You can also revoke access at any time: for Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), and for Twitch under Settings › Connections.
+Choosing another destination in OrbisCast removes the sign-in. Everything OrbisCast stores is in the `/data/orbiscast` folder on the console; delete that folder, for example over FTP, to remove it all. You can also revoke access at any time: for Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), and for Twitch under Settings › Connections.
 
 OrbisCast's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
