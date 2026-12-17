@@ -17,7 +17,7 @@
 :root{--bg:#08090A;--panel:#111214;--raise:#1F2023;--line:rgba(255,255,255,.08);--text:#F7F8F8;--soft:#D0D6E0;--mute:#8A8F98;--dim:#62666D;--green:#4CB782;--yellow:#F2C94C;--red:#EB5757;--ease:cubic-bezier(.23,1,.32,1)}
 html{background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
 body{margin:0}
-a{color:inherit}
+a,button{color:inherit;-webkit-tap-highlight-color:transparent}
 img,svg{display:block}
 code{font:500 .9em/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--soft)}
 :focus-visible{outline:2px solid rgba(255,255,255,.7);outline-offset:3px}
@@ -27,7 +27,6 @@ header{position:relative;z-index:1;display:flex;align-items:center;justify-conte
 .brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:600;text-decoration:none}
 .brand svg{width:34px;height:34px}
 .pill{display:inline-flex;align-items:center;gap:10px;padding:7px 16px;border-radius:999px;background:#17181B;border:1px solid var(--line);color:var(--soft);font-size:14px;font-weight:500;text-decoration:none;transition:background .2s ease}
-.pill:hover{background:var(--raise)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
 
 .hero{position:relative;overflow:hidden;padding-bottom:16vh}
@@ -41,9 +40,7 @@ h1{margin:0;max-width:11ch;font-size:clamp(44px,7.4vw,88px);line-height:1;font-w
 .btn{display:inline-flex;align-items:center;height:48px;padding:0 24px;border-radius:12px;font-weight:600;text-decoration:none;transition:transform .16s var(--ease),background .2s ease}
 .btn:active{transform:scale(.97)}
 .btn.primary{background:var(--text);color:var(--bg)}
-.btn.primary:hover{background:#fff}
 .btn.ghost{background:var(--panel);border:1px solid rgba(255,255,255,.14)}
-.btn.ghost:hover{background:var(--raise)}
 .req{margin:20px 0 0;font-size:14px;color:var(--dim)}
 
 section{padding:72px 0}
@@ -52,14 +49,15 @@ h2{margin:0 0 8px;font-size:clamp(28px,3.4vw,40px);line-height:1.15;font-weight:
 
 .tabs{display:flex;gap:8px;margin-bottom:24px}
 .tab{display:flex;align-items:center;gap:12px;padding:6px 18px 6px 6px;border:0;border-radius:18px;background:none;color:var(--mute);font:inherit;font-weight:600;cursor:pointer;transition:color .2s ease,background .2s ease}
-.tab .ic{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:#141517;border:1.5px solid transparent;transition:border-color .2s ease,background .2s ease}
+.tab .ic{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:#141517;border:1.5px solid transparent;transition:border-color .2s ease,background .2s ease,transform .16s var(--ease)}
+.tab:active .ic{transform:scale(.94)}
 .tab svg{width:22px;height:22px}
-.tab:hover{color:var(--soft)}
 .tab[aria-selected=true]{color:var(--text)}
 .tab[aria-selected=true] .ic{background:#26272B;border-color:rgba(255,255,255,.7)}
 .screen{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:var(--panel);border:1px solid var(--line)}
-.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top left;opacity:0;transition:opacity .35s ease}
-.screen img.on{opacity:1}
+.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top left;opacity:0;filter:blur(4px);transition:opacity .22s ease,filter .22s ease}
+.screen img.on{opacity:1;filter:none}
+.instant .tab,.instant .ic,.instant .screen img{transition:none}
 .caption{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;justify-content:space-between;margin-top:20px;padding:0 4px}
 .caption b{font-size:20px;font-weight:600}
 .caption span{color:var(--mute)}
@@ -83,7 +81,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--line);color:var(--mute);fo
 footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}
 footer nav{display:flex;flex-wrap:wrap;gap:8px 28px}
 footer nav a{text-decoration:none}
-footer nav a:hover{color:var(--text)}
+footer nav a{transition:color .2s ease}
 
 @media (max-width:760px){
   header{height:72px}
@@ -99,7 +97,25 @@ footer nav a:hover{color:var(--text)}
   .list .v{width:100%;text-align:left}
   .list li:has(.n) .v{display:none}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes fade{from{opacity:0}}
+.hero main>*{animation:rise .7s var(--ease) both}
+.hero main>:nth-child(2){animation-delay:.06s}
+.hero main>:nth-child(3){animation-delay:.11s}
+.hero main>:nth-child(4){animation-delay:.15s}
+.orbit{animation:fade 1.2s ease both}
+@media (hover:hover) and (pointer:fine){
+  .pill:hover,.btn.ghost:hover{background:var(--raise)}
+  .btn.primary:hover{background:#fff}
+  .tab:hover{color:var(--soft)}
+  .tab[aria-selected=false]:hover .ic{background:#1B1C1F}
+  footer nav a:hover{color:var(--text)}
+}
+@media (prefers-reduced-motion:reduce){
+  .hero main>*{animation-name:fade}
+  .btn:active,.tab:active .ic{transform:none}
+  .screen img{filter:none}
+}
 </style>
 </head>
 <body>
@@ -214,7 +230,9 @@ var CAPS = [
   ['Quick menu', 'Hold L1 + R1 + Touchpad in any game. Go live, set the title, record or clip, then press ○ to return.'],
   ['Web Studio', 'Open http://<PS4 IP>:7520 on a phone or laptop for a live preview and stream health.']
 ];
+var sec = panel.parentNode;
 function show(i, focus){
+  sec.classList.toggle('instant', !!focus);
   tabs.forEach(function(t, j){ t.setAttribute('aria-selected', j === i); t.tabIndex = j === i ? 0 : -1; imgs[j].classList.toggle('on', j === i); });
   panel.setAttribute('aria-labelledby', 't' + i);
   cap.children[0].textContent = CAPS[i][0]; cap.children[1].textContent = CAPS[i][1];
