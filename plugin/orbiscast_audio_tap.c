@@ -62,13 +62,12 @@ typedef struct {
   void *callback_init;
   uint16_t width, height, pos_x, pos_y;
   uint32_t parts;
-  uint32_t pad0;
-  void *header_param;
+  uint16_t header_width, header_pos_x, header_pos_y, pad0;
+  uint32_t control;
   void *ime_param;
   void *webview_param;
   uint32_t animation;
-  uint8_t reserved[202];
-  uint16_t pad1;
+  uint8_t reserved[204];
 } oc_web_dialog_param_t;
 _Static_assert(sizeof(oc_web_dialog_param_t) == 328, "web dialog param size");
 

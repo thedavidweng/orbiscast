@@ -25,13 +25,12 @@ typedef struct {
   void *callback_init;
   uint16_t width, height, pos_x, pos_y;
   uint32_t parts;
-  uint32_t pad0;
-  void *header_param;
+  uint16_t header_width, header_pos_x, header_pos_y, pad0;
+  uint32_t control;
   void *ime_param;
   void *webview_param;
   uint32_t animation;
-  uint8_t reserved[202];
-  uint16_t pad1;
+  uint8_t reserved[204];
 } oc_web_dialog_param_t;
 _Static_assert(sizeof(oc_web_dialog_param_t) == 328, "web dialog param size");
 
@@ -62,7 +61,8 @@ static int video_init(void) {
   g_video.memory_size = (OC_VIDEO_BYTES * 2 + OC_VIDEO_ALIGN - 1) / OC_VIDEO_ALIGN * OC_VIDEO_ALIGN;
   if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video.memory_size, OC_VIDEO_ALIGN, 3, &g_video.memory_off) < 0) return -1;
   if (sceKernelMapDirectMemory(&g_video.memory, g_video.memory_size, 0x33, 0, g_video.memory_off, OC_VIDEO_ALIGN) < 0) return -1;
-  memset(g_video.memory, 0, OC_VIDEO_BYTES * 2);
+  uint32_t *px = g_video.memory;
+  for (size_t i = 0; i < OC_VIDEO_BYTES * 2 / 4; i++) px[i] = 0xFF08090A;
   OrbisVideoOutBufferAttribute attr;
   sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, OC_VIDEO_WIDTH, OC_VIDEO_HEIGHT, OC_VIDEO_WIDTH);
   void *buffers[] = {g_video.memory, (char *)g_video.memory + OC_VIDEO_BYTES};
@@ -223,6 +223,8 @@ int main(void) {
     return 0;
   }
   video_present();
+  // The splash screen stays above the browser dialog until the app hides it.
+  sceSystemServiceHideSplashScreen();
 
   if (!daemon_up) {
     show_notice(user_id,
@@ -236,7 +238,12 @@ int main(void) {
   param.base.size = (uint32_t)sizeof(param.base);
   param.base.magic = (uint32_t)(ORBIS_COMMON_DIALOG_MAGIC_NUMBER + (uint64_t)(uintptr_t)&param.base);
   param.size = sizeof(param);
-  param.mode = 1;
+  // Custom mode with no parts: a full-screen page without the address bar or button guide.
+  // Open rejects it (0x80b8000a) unless header_width is set.
+  param.mode = 2;
+  param.width = OC_VIDEO_WIDTH;
+  param.height = OC_VIDEO_HEIGHT;
+  param.header_width = OC_VIDEO_WIDTH;
   param.user_id = user_id;
   param.url = "http://127.0.0.1:7520/app";
 
