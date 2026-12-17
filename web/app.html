@@ -110,7 +110,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   function note(t){ $('note').textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(function(){ $('note').textContent = ''; }, 4500); }
   function twitch(){ return settings.twitch && settings.twitch.id ? settings.twitch : null; }
   function saveSettings(){ return post('/oc/settings?data=' + encodeURIComponent(JSON.stringify(settings))); }
-  function helix(method, path, body){ return OrbisAuth.helix(settings, method, path, body); }
+  function helix(method, path, body){ return settings.twitch ? OrbisAuth.helix(settings, method, path, body) : Promise.resolve(null); }
 
   function setDest(name){ settings.dest = name; delete settings.twitch; delete settings.youtube; return saveSettings(); }
 
@@ -131,13 +131,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     $('signin-wait').textContent = 'Getting a code…';
     document.body.className = 'signing';
     var close = function(text){ signing = null; document.body.className = ''; if(text) note(text); refresh(); };
-    signing = OrbisAuth.signIn(name, function(code, url){
+    var flow = signing = OrbisAuth.signIn(name, function(code, url){
       $('signin-url').textContent = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\?.*/, '');
       $('signin-code').textContent = code;
       $('signin-wait').textContent = 'Waiting for you to approve…';
     });
-    signing.then(function(acct){ return OrbisAuth.apply(settings, acct).then(function(){ close('Signed in as ' + acct.name + '. Stream key saved on the console.'); }); })
-      .catch(function(e){ if(e.message !== 'cancelled') close(OrbisAuth.message(e)); });
+    // A token response already in flight when ✕ cancels must not change the destination.
+    flow.then(function(acct){ if(signing !== flow) return; return OrbisAuth.apply(settings, acct).then(function(){ close('Signed in as ' + acct.name + '. Stream key saved on the console.'); }); })
+      .catch(function(e){ if(signing === flow) close(OrbisAuth.message(e)); });
   }
 
   function items(){

@@ -81,7 +81,7 @@ html,body{margin:0;background:transparent;color:#F7F8F8;font-family:Inter,"SST",
   function post(p){ return fetch(p, {method:'POST'}).then(function(r){ return r.json(); }).catch(function(){ return {ok:false}; }); }
   function note(t){ $('note').textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(function(){ $('note').textContent = ''; }, 4000); }
   function twitch(){ return settings.twitch && settings.twitch.id ? settings.twitch : null; }
-  function helix(method, path, body){ return OrbisAuth.helix(settings, method, path, body); }
+  function helix(method, path, body){ return settings.twitch ? OrbisAuth.helix(settings, method, path, body) : Promise.resolve(null); }
 
   function render(){
     var s = status, live = s.connected, state = s.standby ? 'Paused · Remote Play' : live ? 'Live · ' + clock(s.uptime_s) : s.active ? 'Connecting…' : s.configured ? 'Not live' : 'Not set up';

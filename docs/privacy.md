@@ -8,7 +8,7 @@ OrbisCast runs on your own console. It has no servers, collects no analytics and
 
 ## Signing in to Twitch or YouTube
 
-When you choose **Sign in**, the console asks Twitch or Google for a code, and you approve it on another device. OrbisCast then talks to that service directly from your console:
+When you choose **Sign in**, OrbisCast asks Twitch or Google for a code, and you approve it on another device. The requests go straight from the console, or from the browser you use Web Studio in, to that service:
 
 - **YouTube** (read-only access): OrbisCast reads your channel name and your channel's stream key, saves the stream address on the console and discards the access token. It does not read or change anything else.
 - **Twitch**: OrbisCast reads your stream key, and keeps the sign-in on the console so you can change the stream title and category, create clips and send chat messages from OrbisCast.

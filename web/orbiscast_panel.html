@@ -299,20 +299,21 @@ body>main{display:none!important}
   $('oc-login').onclick = async () => {
     const service = pick;
     stopSignIn();
-    signing = OrbisAuth.signIn(service, (code, url) => {
+    const flow = signing = OrbisAuth.signIn(service, (code, url) => {
       $('oc-usercode').textContent = code;
       $('oc-link').href = url;
       $('oc-link').textContent = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\?.*/, '');
       $('oc-code').hidden = false;
     });
     try{
-      const acct = await signing;
+      const acct = await flow;
+      if(signing !== flow) return;
       await OrbisAuth.apply(settings, acct);
       signing = null; editing = false; $('oc-code').hidden = true;
       toast('Signed in as ' + acct.name + '. Stream key saved on the console.');
       refresh(); syncTwitch();
     }catch(e){
-      if(e.message === 'cancelled') return;
+      if(signing !== flow) return;
       stopSignIn(); toast(OrbisAuth.message(e));
     }
   };
