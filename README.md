@@ -1,34 +1,38 @@
 <div align="center">
 
-<img src="assets/banner.png" alt="OrbisCast Banner" width="100%" />
+<img src="assets/banner.png" alt="OrbisCast" width="100%" />
 
-# OrbisCast
+**Live-stream a jailbroken PS4 straight to Twitch, YouTube, Bilibili or any RTMP server.**<br>
+Hardware H.264 and AAC encoded on the console. No capture card, no PC, no PSN.
 
-**On-console hardware H.264 + AAC live broadcaster for jailbroken PlayStation 4 (FW 9.00+) and PlayStation 5 (Experimental).**
-
-Stream directly from your PS4 or PS5 to **Twitch**, **YouTube**, or any **RTMP** ingest server — no capture card, no PC re-encoding, and no PSN required.
-
-[![C11](https://img.shields.io/badge/C-11-00599C?style=flat-square&logo=c&logoColor=white)](https://en.cppreference.com/w/c/11)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](LICENSE)
-[![PS4](https://img.shields.io/badge/PS4-GoldHEN%20(Verified)-003791?style=flat-square&logo=playstation&logoColor=white)](#firmware-support)
-[![PS5](https://img.shields.io/badge/PS5-Experimental-0070D1?style=flat-square&logo=playstation&logoColor=white)](#firmware-support)
-[![Release](https://img.shields.io/github/v/release/thedavidweng/orbiscast?style=flat-square)](https://github.com/thedavidweng/orbiscast/releases)
+[![Release](https://img.shields.io/github/v/release/thedavidweng/orbiscast?style=flat-square&color=111214&labelColor=1F2023)](https://github.com/thedavidweng/orbiscast/releases)
+[![PS4](https://img.shields.io/badge/PS4-GoldHEN-111214?style=flat-square&labelColor=1F2023)](#firmware-support)
+[![PS5](https://img.shields.io/badge/PS5-experimental-111214?style=flat-square&labelColor=1F2023)](#firmware-support)
+[![License](https://img.shields.io/badge/license-GPL--3.0-111214?style=flat-square&labelColor=1F2023)](LICENSE)
 
 </div>
 
----
+<p align="center"><img src="assets/screenshots/web-studio.png" alt="OrbisCast Web Studio while live: preview, upload rate, dropped frames, destination and controller shortcuts" width="100%" /></p>
 
-## Overview
+## What you get
 
-`OrbisCast` runs natively on a jailbroken PS4 running GoldHEN. It captures gameplay video straight from the console's hardware H.264 encoder (`libSceAvcap`), taps live 48 kHz stereo game audio via a lightweight GoldHEN plugin (`orbiscast_audio_tap.prx`), encodes audio to AAC-LC on-console (`vo-aacenc`), and muxes FLV/RTMP 1.0 straight to your ingest server on a dedicated non-blocking thread.
+**Web Studio** at `http://<PS4_IP>:7520/` on any phone or laptop on your network. Pick a destination, sign in with Twitch or paste a stream key, then go live. While live it shows the preview, uptime, upload rate, dropped frames and game audio, and lets you record on the console, take snapshots, clip and chat on Twitch.
 
-- **Zero capture card / zero PC required** — PS4 pushes RTMP directly to Twitch (`rtmp://ingest.global-contribute.live-video.net/app/`), YouTube, Bilibili, or any custom RTMP server, with automatic exponential-backoff reconnect on network hiccups.
-- **Twitch OAuth Device Login (no key copy-paste)** — inspired by [BoneCast](https://github.com/Necrosiak/BoneCast): sign in via `twitch.tv/activate`, auto-fetch your stream key, edit live **Title & Category**, create **1-click Instant Clips**, and read/send **Twitch Chat** right inside the OrbisCast Web Studio.
-- **Hardware H.264 video** — 1280×720 @ 60 fps hardware-encoded on-console with zero game-thread stalls.
-- **Game audio tap + AAC-LC** — GoldHEN game plugin hooks `sceAudioOutOutput`, streams 48 kHz stereo PCM over loopback UDP (`127.0.0.1:7521`), encoded to 128 kbps AAC-LC inside the daemon.
-- **In-Game Broadcast Overlay & Native PS4 Notifications** — inside any running retail game, hold **`L1 + R1 + Touchpad`** (0.5 s) to open the native interactive OrbisCast Overlay (`SceWebBrowserDialog`) right over gameplay to Go Live/Stop, edit Twitch title/category with the PS4 on-screen keyboard, or check chat (press **`O`** to return directly to the game); hold **`L1 + R1 + L3`** (0.5 s) to quick-toggle Live without leaving gameplay. Every state transition (Ready, LIVE, Reconnecting, Stopped, Remote Play Standby/Resumed) posts a native PS4 system notification.
-- **Built-in Web Studio (`http://<PS4_IP>:7520/`)** — live uptime/bitrate/dropped-frame telemetry, masked key persistence (`/data/orbiscast/rtmp.cfg`, mode `0600`), live preview, and simultaneous on-console H.264 recording.
-- **Single `.pkg` App Tile** — installs the GoldHEN audio plugin, launches the background daemon via BinLoader, and opens the control panel right on your TV (or any LAN browser).
+**Quick menu in any game.** Hold `L1 + R1 + Touchpad` to open one compact panel over the game: go live or end, change the Twitch title and category, record, clip. Press `○` to return to the game. Hold `L1 + R1 + L3` to go live or end without opening anything.
+
+<p align="center"><img src="assets/screenshots/quick-menu.png" alt="OrbisCast quick menu over the PS4 screen" width="100%" /></p>
+
+**App home on the TV.** Launching the OrbisCast tile opens a controller-driven home with every setting: destinations, stream info, capture, recordings and shortcuts.
+
+<p align="center"><img src="assets/screenshots/app-home.png" alt="OrbisCast app home on the PS4" width="100%" /></p>
+
+**Under the hood**
+
+- 1280×720 at 60 fps from the console's hardware encoder (`libSceAvcap`), no game-thread stalls.
+- 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
+- FLV over RTMP on its own non-blocking thread, with exponential-backoff reconnect.
+- Stream keys and Twitch sign-in are stored on the console with mode `0600`.
+- Native PS4 notifications for ready, live, reconnecting, ended and Remote Play standby.
 
 ---
 
@@ -52,7 +56,7 @@ Stream directly from your PS4 or PS5 to **Twitch**, **YouTube**, or any **RTMP**
 4. Launch **OrbisCast** from the PS4 home screen:
    - Installs `orbiscast_audio_tap.prx` into `/data/GoldHEN/plugins/` and registers it in `/data/GoldHEN/plugins.ini`.
    - Starts `orbiscast-daemon.elf` in the background on port `7520`.
-   - Opens the OrbisCast control panel (`http://127.0.0.1:7520/`).
+   - Opens the OrbisCast app home on the TV.
 
 ### Option 2: PS4 Direct Payload (BinLoader `9090`)
 
@@ -73,11 +77,13 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
 
 ## Streaming to Twitch / YouTube / Custom RTMP
 
-Open `http://<PS4_IP>:7520/` (from your phone, laptop, or PS4 browser):
+Open `http://<PS4_IP>:7520/` on a phone or laptop, or use the app home on the TV:
 
-1. Select a preset (**Twitch**, **YouTube**, or **Custom RTMP URL**).
-2. Paste your stream key and click **Save** (persisted to `/data/orbiscast/rtmp.cfg` with `0600` permissions).
-3. Click **Go Live** (or trigger via HTTP API):
+1. Pick **Twitch**, **YouTube**, **Bilibili** or **Custom**.
+2. For Twitch, sign in at `twitch.tv/activate` with the code shown, or paste a stream key. For the others, paste the stream key. It is saved on the console in `/data/orbiscast/rtmp.cfg` with mode `0600`.
+3. Press **Go live**.
+
+The same controls are available over HTTP:
 
 ```sh
 curl -X POST "http://<PS4_IP>:7520/rtmp/config?url=rtmp://live.twitch.tv/app/<STREAM_KEY>"
@@ -133,4 +139,4 @@ Outputs `build/ps4/orbiscast-daemon.elf`, `build/ps4/orbiscast_audio_tap.prx`, `
 
 ## License & Acknowledgments
 
-Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments (`seregonwar/PBS-Payload`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`).
+Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments. Twitch device sign-in was inspired by [BoneCast](https://github.com/Necrosiak/BoneCast). Upstream projects: `seregonwar/PBS-Payload`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`.
