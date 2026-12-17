@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrbisCast</title>
+<style>
+html{font-size:calc(100vw / 120)}
+html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;font-family:Inter,"SST",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}
+.bg{position:fixed;left:0;top:0;width:100%;height:100%}
+.top{position:fixed;left:6rem;right:6rem;top:4rem;display:flex;align-items:center}
+.top svg{width:2.5rem;height:2.5rem;margin-right:1.25rem}
+.top .name{font-size:1.75rem;font-weight:600}
+.grow{flex:1}
+.pill{display:flex;align-items:center;margin-right:1.5rem;padding:.625rem 1.25rem;border-radius:999px;background:#17181B;border:1px solid rgba(255,255,255,.08);color:#D0D6E0;font-size:1.375rem;font-weight:500;white-space:nowrap}
+.pill i{width:.75rem;height:.75rem;margin-right:.75rem;border-radius:50%;background:#62666D}
+.live .pill{color:#FF9B9B;background:rgba(235,87,87,.12)}.live .pill i{background:#EB5757}
+.ready .pill i{background:#4CB782}.wait .pill i{background:#F2C94C}
+.hint{font-size:1.375rem;color:#8A8F98;white-space:nowrap}
+.cats{position:fixed;left:0;top:15rem;width:100%;height:11rem}
+.cat{position:absolute;top:0;width:11.25rem;margin:0;padding:0;border:0;background:none;color:#F7F8F8;font:inherit;text-align:center;cursor:pointer;opacity:.5;-webkit-transform:scale(.8);transform:scale(.8);-webkit-transform-origin:50% 0;transform-origin:50% 0;transition:left 200ms cubic-bezier(.23,1,.32,1),opacity 200ms ease,transform 200ms cubic-bezier(.23,1,.32,1);outline:none}
+.cat .ic{display:flex;align-items:center;justify-content:center;width:6rem;height:6rem;margin:0 auto;border-radius:1.75rem;background:#141517;border:2px solid transparent}
+.cat .ic svg{width:3rem;height:3rem}
+.cat .lb{display:block;margin-top:.875rem;font-size:1.5rem;font-weight:600;visibility:hidden}
+.cat.on{opacity:1;-webkit-transform:none;transform:none}
+.cat.on .ic{background:#26272B;border-color:rgba(255,255,255,.7)}
+.cat.on .lb{visibility:visible}
+.items{position:fixed;left:35rem;top:27.5rem;width:56rem}
+.item{display:flex;align-items:center;width:100%;margin:0 0 .5rem;padding:1.125rem 1.75rem;border:0;border-radius:1.125rem;background:transparent;color:#F7F8F8;font:inherit;text-align:left;cursor:pointer;outline:none}
+.item .t{flex:1;min-width:0}
+.item .l{display:block;font-size:1.75rem;font-weight:600}
+.item .s{display:block;margin-top:.25rem;font-size:1.25rem;color:#8A8F98;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .v{margin-left:1.5rem;font-size:1.375rem;color:#8A8F98;white-space:nowrap}
+.item input{display:block;width:100%;margin-top:.375rem;height:2.75rem;padding:0 .75rem;border:1px solid rgba(255,255,255,.14);border-radius:.5rem;background:#08090A;color:#F7F8F8;font:inherit;font-size:1.25rem;outline:none}
+.item.focus{background:#1F2023;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
+.item.focus .s,.item.focus .v{color:#D0D6E0}
+.item[aria-disabled=true] .l{color:#8A8F98}
+.foot{position:fixed;left:6rem;right:6rem;bottom:3.5rem;display:flex;align-items:center;font-size:1.375rem;color:#8A8F98}
+.foot span{display:flex;align-items:center;margin-left:2.5rem}
+.foot svg{width:2.125rem;height:2.125rem;margin-right:.75rem}
+.note{position:fixed;left:35rem;bottom:8rem;font-size:1.375rem;color:#F7F8F8}
+@media (prefers-reduced-motion:reduce){.cat{transition:opacity 150ms ease}}
+</style>
+</head>
+<body>
+<svg class="bg" aria-hidden="true" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="bg" cx="1720" cy="740" r="1400" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#18191C"/><stop offset=".6" stop-color="#0E0F11"/><stop offset="1" stop-color="#08090A"/></radialGradient><radialGradient id="sphere" cx="1650" cy="650" r="178.25" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2A2B30"/><stop offset=".7" stop-color="#16171A"/><stop offset="1" stop-color="#0F1012"/></radialGradient></defs><rect width="1920" height="1080" fill="url(#bg)"/><g><path transform="translate(1720 740) rotate(-24) scale(3.1)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="2.5" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(4.495)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.11" stroke-width="1.8" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(6.2)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.06" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(8.370000000000001)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#fff" stroke-opacity="0.035" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g><circle cx="1720" cy="740" r="142.6" fill="url(#sphere)"/><circle cx="1720" cy="740" r="142.6" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1.5"/><g><path transform="translate(1720 740) rotate(-24) scale(3.1)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="2.5" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(4.495)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.11" stroke-width="1.8" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(6.2)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.06" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path transform="translate(1720 740) rotate(-24) scale(8.370000000000001)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#fff" stroke-opacity="0.035" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g></svg>
+<div class="top" id="top">
+  <svg aria-hidden="true" viewBox="0 0 256 256"><defs><mask id="mc" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/></mask><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="128" r="57" fill="#000"/></mask></defs><circle cx="128" cy="128" r="46" fill="#F7F8F8" mask="url(#mc)"/><g mask="url(#mb)"><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></g><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></svg>
+  <span class="name">OrbisCast</span><span class="grow"></span>
+  <span class="pill" role="status"><i></i><span id="state">Connecting…</span></span>
+  <span class="hint">Web Studio: http://&lt;PS4 IP&gt;:7520</span>
+</div>
+<div class="cats" id="cats"></div>
+<div class="items" id="items"></div>
+<div class="note" id="note" role="status"></div>
+<div class="foot">
+  <div>Hold L1 + R1 + Touchpad in a game to open the quick menu</div><span class="grow" style="margin:0"></span>
+  <span><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><path d="M11 11 L23 23 M23 11 L11 23" stroke="#D0D6E0" stroke-width="2.4" stroke-linecap="round"/></svg>Select</span>
+  <span><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#1F2023"/><circle cx="17" cy="17" r="7" fill="none" stroke="#D0D6E0" stroke-width="2.4"/></svg>Close</span>
+</div>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/'};
+  var ICONS = {
+    Broadcast:'M4 12a8 8 0 0 1 16 0 M7.5 12a4.5 4.5 0 0 1 9 0 M12 12v8 M12 12h.01',
+    Destination:'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z M12 8a2 2 0 1 0 0 4a2 2 0 0 0 0-4',
+    'Stream info':'M4 6h16 M4 12h10 M4 18h7 M17 15l3 3-3 3',
+    Capture:'M4 7h3l2-2h6l2 2h3v12H4z M12 10a3 3 0 1 0 0 6a3 3 0 0 0 0-6',
+    Controls:'M6 9h12a3 3 0 0 1 3 3v2a3 3 0 0 1-5.2 2L14 14h-4l-1.8 2A3 3 0 0 1 3 14v-2a3 3 0 0 1 3-3z M8 11v2 M7 12h2 M16 12h.01',
+    About:'M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18z M12 11v5 M12 8h.01'
+  };
+  var CATS = ['Broadcast', 'Destination', 'Stream info', 'Capture', 'Controls', 'About'];
+  var status = {}, cfg = {}, rec = {}, settings = {}, recordings = [], cat = 0, item = 0, busy = false, noteTimer = null;
+
+  function clock(s){ s = s|0; var m = Math.floor(s%3600/60), x = s%60; return Math.floor(s/3600) + ':' + (m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x; }
+  function getJSON(p){ return fetch(p, {cache:'no-store'}).then(function(r){ return r.json(); }); }
+  function post(p){ return fetch(p, {method:'POST'}).then(function(r){ return r.json(); }).catch(function(){ return {ok:false}; }); }
+  function note(t){ $('note').textContent = t; clearTimeout(noteTimer); noteTimer = setTimeout(function(){ $('note').textContent = ''; }, 4500); }
+  function twitch(){ return settings.twitch && settings.twitch.id ? settings.twitch : null; }
+  function saveSettings(){ return post('/oc/settings?data=' + encodeURIComponent(JSON.stringify(settings))); }
+  function helix(method, path, body){
+    var a = twitch(); if(!a) return Promise.resolve(null);
+    var h = {'Authorization':'Bearer ' + a.token, 'Client-Id':a.cid}; if(body) h['Content-Type'] = 'application/json';
+    return fetch('https://api.twitch.tv/helix/' + path, {method:method, headers:h, body: body ? JSON.stringify(body) : undefined})
+      .then(function(r){ return r.status === 204 ? {} : r.ok ? r.json() : null; }).catch(function(){ return null; });
+  }
+
+  function keyItem(name){
+    var set = settings.dest === name;
+    return {l:name, s: set ? 'Selected · key saved on console' : 'Enter your ' + name + ' stream key', v: set ? 'Selected' : 'Not set', input:'password', placeholder:name + ' stream key',
+      submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(PRESETS[name] + v)).then(function(j){ if(!j.ok){ note('That key wasn\'t accepted.'); return; } settings.dest = name; if(name !== 'Twitch') delete settings.twitch; return saveSettings().then(function(){ note(name + ' key saved on the console.'); }); }); }};
+  }
+
+  function items(){
+    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording;
+    var total = (s.frames_sent || 0) + (s.frames_dropped || 0);
+    return [
+      [ {l: s.active ? 'End broadcast' : 'Go live', s: s.active ? (live ? 'Live on ' + (settings.dest || 'your server') + ' for ' + clock(s.uptime_s) : 'Connecting…') : s.standby ? 'Paused while Remote Play is connected' : s.configured ? 'Streams to ' + (settings.dest || 'your RTMP server') : 'Choose a destination first', off: !s.active && (!s.configured || s.standby), run:function(){ return (s.active ? post('/rtmp/stop') : post('/rtmp/start')).then(function(j){ if(!s.active && !j.ok) note('Couldn\'t go live. Check the stream key.'); }); }},
+        {l:'Health', s: live ? (s.kbps / 1000).toFixed(1) + ' Mbps upload · ' + (s.frames_dropped || 0) + ' dropped frames' + (total ? ' (' + (100 * s.frames_dropped / total).toFixed(2) + '%)' : '') : (cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) + ' capture ready' : 'Waiting for capture')},
+        {l:'Reconnect automatically', s:'Retries when the network drops', v: s.reconnects ? s.reconnects + ' so far' : 'On'} ],
+      [ tw ? {l:'Twitch · @' + tw.login, s:'Signed in · key synced to console', v: settings.dest === 'Twitch' ? 'Selected' : ''} : keyItem('Twitch'),
+        keyItem('YouTube'), keyItem('Bilibili'),
+        {l:'Custom RTMP', s:'Enter a full rtmp:// address with the key', v: settings.dest === 'Custom RTMP' ? 'Selected' : 'Not set', input:'text', placeholder:'rtmp://server/app/key',
+          submit:function(v){ return post('/rtmp/config?url=' + encodeURIComponent(v)).then(function(j){ if(!j.ok){ note('That RTMP address isn\'t valid.'); return; } settings.dest = 'Custom RTMP'; delete settings.twitch; return saveSettings().then(function(){ note('Custom RTMP address saved on the console.'); }); }); }} ],
+      tw ? [ {l:'Title', s:'Shown on your Twitch channel', input:'text', value:settings.title || '', placeholder:'Stream title', submit:function(v){ settings.title = v; return helix('PATCH', 'channels?broadcaster_id=' + tw.id, {title:v}).then(function(r){ note(r ? 'Title updated.' : 'Couldn\'t update Twitch.'); }); }},
+             {l:'Category', s:'Search by game name', input:'text', value:settings.game || '', placeholder:'Game', submit:function(v){ return helix('GET', 'search/categories?first=1&query=' + encodeURIComponent(v)).then(function(r){ if(!r || !r.data || !r.data[0]){ note('No category matches "' + v + '".'); return; } settings.game = r.data[0].name; return helix('PATCH', 'channels?broadcaster_id=' + tw.id, {game_id:r.data[0].id}).then(function(){ note('Category set to ' + r.data[0].name + '.'); }); }); }},
+             {l:'Clip last 30 s', s: live ? 'Saves a clip on Twitch' : 'Available while live', off:!live, run:function(){ return helix('POST', 'clips?broadcaster_id=' + tw.id).then(function(c){ note(c && c.data ? 'Clip saved on Twitch.' : 'Couldn\'t create a clip.'); }); }} ]
+         : [ {l:'Sign in with Twitch', s:'Use Web Studio on your phone or laptop to sign in', v:''} ],
+      [ {l:'Record on console', s: rec.recording ? 'Recording · ' + clock(rec.recording_seconds) : 'Saves MP4 files on the console', v: rec.recording ? 'On' : 'Off', run:function(){ return post(rec.recording ? '/record/stop' : '/record/start'); }},
+        {l:'Resolution', s: locked ? 'Locked while ' + (s.active ? 'live' : 'recording') : 'Select to switch', v: cfg.height ? cfg.height + 'p' : '—', off: locked || !(cfg.resolutions || []).length, run:function(){ var l = cfg.resolutions, n = l[(l.indexOf(cfg.height) + 1) % l.length]; return post('/capture/profile?height=' + n).then(function(){ return getJSON('/config.json'); }).then(function(c){ cfg = c; note('Resolution set to ' + n + 'p.'); }); }},
+        {l:'Recordings', s: recordings.length ? recordings.length + ' on console · ' + (recordings.reduce(function(a, r){ return a + r.bytes; }, 0) / 1073741824).toFixed(1) + ' GB' : 'None yet', v:'Manage in Web Studio'} ],
+      [ {l:'Quick menu', s:'Hold L1 + R1 + Touchpad in a game'}, {l:'Go live or end', s:'Hold L1 + R1 + L3 in a game'} ],
+      [ {l:'Web Studio', s:'Open http://<PS4 IP>:7520 on a phone or laptop on the same network'}, {l:'Find the PS4 IP', s:'Settings › Network › View Connection Status'}, {l:'Game audio', s: status.audio_sent ? 'Connected' : 'Starts with the first game you open', v:''} ]
+    ];
+  }
+
+  function el(tag, cls, text){ var e = document.createElement(tag); if(cls) e.className = cls; if(text !== undefined) e.textContent = text; return e; }
+
+  function drawCats(){
+    var box = $('cats'); if(!box.children.length){
+      CATS.forEach(function(name, i){
+        var b = el('button', 'cat'); b.setAttribute('aria-label', name);
+        var ic = el('span', 'ic'); ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#F7F8F8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+        b.appendChild(ic); b.appendChild(el('span', 'lb', name));
+        b.addEventListener('click', function(){ cat = i; item = 0; draw(); });
+        box.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(box.children, function(b, i){ b.className = 'cat' + (i === cat ? ' on' : ''); b.style.left = 'calc(' + (35 + (i - cat) * 13.75) + 'rem - 2.625rem)'; });
+  }
+
+  function draw(){
+    drawCats();
+    var list = items()[cat], box = $('items'), editing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if(editing) return;
+    box.innerHTML = '';
+    item = Math.min(item, list.length - 1);
+    list.forEach(function(it, i){
+      var b = el('div', 'item' + (i === item ? ' focus' : '')); b.tabIndex = -1;
+      if(it.off) b.setAttribute('aria-disabled', 'true');
+      var t = el('span', 't'); t.appendChild(el('span', 'l', it.l)); t.appendChild(el('span', 's', it.s));
+      if(it.input && i === item){
+        var inp = el('input'); inp.type = it.input; inp.placeholder = it.placeholder; inp.value = it.value || ''; inp.autocomplete = 'off';
+        inp.addEventListener('change', function(){ var v = inp.value.trim(); if(v) it.submit(v).then(function(){ inp.blur(); refresh(); }); });
+        t.appendChild(inp);
+      }
+      b.appendChild(t);
+      if(it.v) b.appendChild(el('span', 'v', it.v));
+      b.addEventListener('click', function(){ item = i; activate(); });
+      box.appendChild(b);
+    });
+    var s = status;
+    $('top').className = 'top ' + (s.connected ? 'live' : s.standby || s.active ? 'wait' : s.configured ? 'ready' : '');
+    $('state').textContent = s.standby ? 'Paused · Remote Play' : s.connected ? 'Live · ' + clock(s.uptime_s) : s.active ? 'Connecting…' : s.configured ? 'Ready · ' + (settings.dest || 'RTMP') : 'Not set up';
+  }
+
+  function activate(){
+    var it = items()[cat][item]; if(!it || it.off || busy) return;
+    if(it.input){ draw(); var i = $('items').querySelector('input'); if(i) i.focus(); return; }
+    if(!it.run) return;
+    busy = true;
+    it.run().then(function(){ busy = false; refresh(); }, function(){ busy = false; refresh(); });
+  }
+
+  function refresh(){
+    return Promise.all([getJSON('/rtmp/status'), getJSON('/status.json').catch(function(){ return {}; })]).then(function(r){ status = r[0]; rec = r[1]; draw(); }).catch(function(){ $('state').textContent = 'OrbisCast isn\'t running'; });
+  }
+
+  document.addEventListener('keydown', function(e){
+    var k = e.keyCode, typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if(typing && k !== 38 && k !== 40) return;
+    if(k === 37 || k === 39){ e.preventDefault(); cat = Math.max(0, Math.min(CATS.length - 1, cat + (k === 39 ? 1 : -1))); item = 0; draw(); }
+    else if(k === 38 || k === 40){ e.preventDefault(); if(typing) document.activeElement.blur(); item = Math.max(0, Math.min(items()[cat].length - 1, item + (k === 40 ? 1 : -1))); draw(); }
+    else if(k === 13){ e.preventDefault(); activate(); }
+  });
+
+  Promise.all([getJSON('/oc/settings').catch(function(){ return {}; }), getJSON('/config.json').catch(function(){ return {}; }), getJSON('/recordings').catch(function(){ return []; })]).then(function(r){
+    settings = r[0]; cfg = r[1]; recordings = r[2];
+    if(!status.configured && !settings.dest) cat = 1;
+    return refresh();
+  });
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>

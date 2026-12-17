@@ -1,242 +1,398 @@
-<style>#orbiscast-studio button:focus,#orbiscast-studio input:focus,#orbiscast-studio select:focus{outline:2px solid #38bdf8;outline-offset:2px}</style>
-<section id="orbiscast-studio" style="margin:14px auto;max-width:1040px;padding:18px 22px;border-radius:16px;background:linear-gradient(135deg,#091120,#0f1f3d);border:1px solid #1e3a6d;color:#e8f1ff;font-family:system-ui,-apple-system,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.4)">
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px">
-    <div style="display:flex;align-items:center;gap:10px">
-      <strong style="font-size:17px;letter-spacing:.3px">OrbisCast Broadcast Studio</strong>
-      <span id="oc-badge" style="padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;background:#1e293b;color:#94a3b8">IDLE</span>
-      <span id="oc-uptime" style="font-size:12px;color:#93c5fd;font-variant-numeric:tabular-nums">00:00:00</span>
+<style>
+:root{--oc-bg:#08090A;--oc-card:#111214;--oc-raised:#1A1B1E;--oc-line:rgba(255,255,255,.08);--oc-line2:rgba(255,255,255,.14);--oc-text:#F7F8F8;--oc-soft:#D0D6E0;--oc-muted:#8A8F98;--oc-faint:#62666D;--oc-live:#EB5757;--oc-ok:#4CB782;--oc-warn:#F2C94C;--oc-ease:cubic-bezier(.23,1,.32,1)}
+body{background:var(--oc-bg)!important;color:var(--oc-text)!important;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif!important}
+body>header,body>main>.foot,body>main>h2,.banner{display:none!important}
+body>main{display:none!important}
+#oc,#oc *{box-sizing:border-box}
+#oc{min-height:100vh;font-size:14px;line-height:1.5}
+#oc button,#oc input,#oc select{font:inherit;color:inherit}
+#oc a{color:var(--oc-soft)}#oc a:hover{color:#fff}
+#oc :focus-visible{outline:2px solid #fff;outline-offset:2px}
+#oc .top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:14px;height:64px;padding:0 32px;background:rgba(8,9,10,.9);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--oc-line)}
+#oc .brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+#oc .chip{padding:3px 10px;border:1px solid var(--oc-line);border-radius:999px;color:var(--oc-muted);font-size:12.5px;white-space:nowrap}
+#oc .grow{flex:1}
+#oc .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--oc-raised);color:var(--oc-soft);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+#oc .pill i{width:8px;height:8px;border-radius:50%;background:var(--oc-faint)}
+#oc[data-state=live] .pill{background:rgba(235,87,87,.14);color:#FF9B9B}#oc[data-state=live] .pill i{background:var(--oc-live)}
+#oc[data-state=ready] .pill i{background:var(--oc-ok)}
+#oc[data-state=connecting] .pill i,#oc[data-state=standby] .pill i{background:var(--oc-warn)}
+#oc .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-raised);color:var(--oc-text);font-size:14px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap;transition:transform 160ms var(--oc-ease),background-color 160ms ease}
+#oc .btn:active{transform:scale(.97)}
+#oc .btn:disabled{opacity:.45;cursor:default;transform:none}
+#oc .btn.primary{background:var(--oc-text);border-color:var(--oc-text);color:var(--oc-bg);font-weight:600}
+#oc .btn.cta{height:40px;padding:0 20px;border-radius:999px}
+#oc .btn.danger{color:#FF9B9B}
+@media (hover:hover) and (pointer:fine){#oc .btn:not(:disabled):hover{background:#232428}#oc .btn.primary:not(:disabled):hover{background:#fff}}
+#oc .notice{margin:20px 32px 0;padding:12px 16px;border-radius:12px;border:1px solid rgba(242,201,76,.3);background:rgba(242,201,76,.07);color:#F5DC8C}
+#oc .layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;max-width:1440px;margin:0 auto;padding:20px 32px 48px}
+#oc .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+#oc .card{padding:18px;border-radius:16px;background:var(--oc-card);border:1px solid var(--oc-line)}
+#oc .card h3{margin:0;font-size:14px;font-weight:600}
+#oc .row{display:flex;align-items:center;gap:10px}
+#oc .stack{display:flex;flex-direction:column;gap:10px}
+#oc .muted{color:var(--oc-muted)}#oc .small{font-size:13px}
+#oc label.field{display:flex;flex-direction:column;gap:6px;color:var(--oc-muted);font-size:13px}
+#oc input[type=text],#oc input[type=password],#oc select{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text);font-size:14px;min-width:0}
+#oc input::placeholder{color:var(--oc-faint)}
+#oc .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#oc .seg button{height:36px;padding:0;border-radius:9px;border:1px solid var(--oc-line2);background:transparent;color:var(--oc-soft);cursor:pointer;font-size:13px}
+#oc .seg button[aria-pressed=true]{background:var(--oc-text);border-color:var(--oc-text);color:var(--oc-bg);font-weight:600}
+#oc .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#oc .stat{padding:14px 16px;border-radius:14px;background:var(--oc-card);border:1px solid var(--oc-line)}
+#oc .stat b{display:block;margin-top:2px;font-size:22px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#oc .stat span{font-size:12px;color:var(--oc-muted)}
+#oc .stat.warn b{color:var(--oc-warn)}
+#oc .preview{position:relative}
+#oc .video-shell{max-width:none;margin:0;border-radius:16px;border:1px solid var(--oc-line);box-shadow:none;background:#000}
+#oc live-video-skin{--media-accent-color:#F7F8F8}
+#oc .onair{position:absolute;left:14px;top:14px;z-index:4;display:none;align-items:center;gap:8px;pointer-events:none}
+#oc[data-state=live] .onair{display:flex}
+#oc .onair b{padding:4px 8px;border-radius:6px;background:var(--oc-live);color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em}
+#oc .onair span{padding:4px 8px;border-radius:6px;background:rgba(8,9,10,.78);font-size:12px}
+#oc .player-resolution{position:static;max-width:none;padding:0;border:0;background:none;font-size:14px}
+#oc .player-resolution select{height:40px;max-width:none;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text)}
+#oc .player-resolution button{margin-left:8px}
+#oc .player-resolution p{max-width:none;margin:6px 0 0;color:var(--oc-muted)}
+#oc .previewbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 4px 0;font-size:13px;color:var(--oc-muted)}
+#oc .previewbar .audio-controls{flex:none;min-width:0;padding:0;margin:0;border:0;background:none}
+#oc .previewbar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#oc .previewbar input[type=range]{width:120px;accent-color:#D0D6E0}
+#oc #delayval{color:var(--oc-soft);font-variant-numeric:tabular-nums}
+#oc .recordings{display:flex;flex-direction:column;gap:0;margin-top:4px;border-top:1px solid var(--oc-line);color:var(--oc-muted)}
+#oc .recording-card{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:10px 0;border:0;border-bottom:1px solid var(--oc-line);border-radius:0;background:none}
+#oc .recording-card:last-child{border-bottom:0}
+#oc .recording-card span{flex:1;width:auto;min-width:0;color:var(--oc-text);font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#oc .recording-card button,#oc .recording-card a{height:32px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--oc-soft);font-size:13px;line-height:32px;cursor:pointer;text-decoration:none}
+#oc .recording-card button:last-child{color:#FF9B9B}
+#oc #record{min-width:0;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--oc-text);background:var(--oc-text);color:var(--oc-bg);font-weight:600}
+#oc #record.active{background:rgba(235,87,87,.14);border-color:rgba(235,87,87,.5);color:#FF9B9B}
+#oc #record.active:before{background:var(--oc-live)}
+#oc #snapshot,#oc #download{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-raised);color:var(--oc-text);font-size:14px;line-height:38px}
+#oc #record-info{margin:0;width:auto;font-size:13px;color:var(--oc-muted)}
+#oc details{border-top:1px solid var(--oc-line);padding-top:12px}
+#oc details summary{cursor:pointer;color:var(--oc-soft);font-weight:500}
+#oc .storage-settings{max-width:none;margin:0;padding:0;border:0;background:none}
+#oc .storage-settings input{height:40px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text)}
+#oc .storage-settings p{color:var(--oc-muted)}
+#oc #stop{height:40px;padding:0 16px;border-radius:10px;border:1px solid rgba(235,87,87,.35);background:transparent;color:#FF9B9B;font-size:14px}
+#oc .chat{height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#oc .chat b{color:var(--oc-soft);font-weight:600}
+#oc .chat:empty:before{content:"No messages yet";color:var(--oc-faint)}
+#oc kbd{display:inline-block;padding:2px 7px;border-radius:6px;border:1px solid var(--oc-line2);background:var(--oc-raised);font-family:inherit;font-size:12px;line-height:1.5;color:var(--oc-soft);white-space:nowrap}
+#oc .avatar{width:36px;height:36px;flex:none;border-radius:10px;background:var(--oc-raised);border:1px solid var(--oc-line2);display:flex;align-items:center;justify-content:center;font-weight:600}
+#oc .code{font-size:26px;font-weight:600;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+#oc .toast{position:fixed;left:50%;bottom:24px;z-index:20;max-width:min(560px,calc(100% - 32px));padding:12px 16px;border-radius:12px;background:#F7F8F8;color:#08090A;font-size:14px;box-shadow:0 12px 32px rgba(0,0,0,.4);transform:translate(-50%,0);opacity:1;transition:opacity 200ms ease,transform 200ms var(--oc-ease)}
+#oc .toast[hidden]{display:block;opacity:0;transform:translate(-50%,8px);pointer-events:none}
+#oc [hidden]{display:none!important}
+#oc .toast[hidden]{display:block!important}
+@media (max-width:900px){
+ #oc .top{padding:0 16px;gap:10px;background:#08090A;-webkit-backdrop-filter:none;backdrop-filter:none}#oc .top .chip{display:none}
+ #oc .top .cta{position:fixed;left:16px;right:16px;bottom:16px;z-index:15;height:52px;border-radius:999px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+ #oc .layout{grid-template-columns:1fr;padding:16px 16px 96px}
+ #oc .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #oc .notice{margin:16px 16px 0}
+ #oc .toast{bottom:84px}
+ #oc input[type=text],#oc input[type=password],#oc select{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){#oc .btn,#oc .toast{transition:opacity 150ms ease}}
+</style>
+<div id="oc" data-state="setup">
+  <div class="top">
+    <div class="brand">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 256 256"><defs><mask id="ocm-c" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/></mask><mask id="ocm-b" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="128" r="57" fill="#000"/></mask></defs><circle cx="128" cy="128" r="46" fill="#F7F8F8" mask="url(#ocm-c)"/><g mask="url(#ocm-b)"><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></g><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></svg>
+      OrbisCast
     </div>
-    <div id="oc-stats" style="font-size:12px;color:#93c5fd">Video: 0 · Audio: 0 · 0 kbps · Dropped: 0</div>
+    <span class="chip" id="oc-console">Console</span>
+    <span class="grow"></span>
+    <span class="pill" role="status"><i></i><span id="oc-pill">Not set up</span></span>
+    <button class="btn primary cta" id="oc-cta" disabled>Go live</button>
   </div>
-  <div style="font-size:11px;color:#94a3b8;margin:-6px 0 12px">In-game shortcuts: Hold <b>L1+R1+Touchpad</b> for Overlay · Hold <b>L1+R1+L3</b> to toggle Live · Press <b>O</b> to return to game</div>
+  <div class="notice" id="oc-standby" hidden>Remote Play is connected, so capture is paused. Disconnect Remote Play and the broadcast resumes on its own.</div>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
-    <div style="background:rgba(15,23,42,.65);border:1px solid #1e293b;border-radius:12px;padding:14px">
-      <div style="font-size:12px;font-weight:700;color:#60a5fa;margin-bottom:8px;text-transform:uppercase">1. Broadcast Target &amp; Controls</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-        <select id="oc-preset" style="padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f8fafc">
-          <option value="rtmp://ingest.global-contribute.live-video.net/app/">Twitch (Global)</option>
-          <option value="rtmp://a.rtmp.youtube.com/live2/">YouTube Live</option>
-          <option value="rtmp://live-push.bilivideo.com/live-bvc/">Bilibili</option>
-          <option value="">Custom RTMP URL</option>
-        </select>
-        <input id="oc-key" type="password" placeholder="Stream Key or full rtmp:// URL" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f8fafc" />
+  <div class="layout">
+    <div class="col">
+      <div class="preview">
+        <div class="onair"><b>ON AIR</b><span id="oc-onair">0:00:00</span></div>
+        <div id="oc-slot-video"></div>
+        <div class="previewbar"><span id="oc-latency">Connecting to the console…</span><span class="grow"></span><span id="oc-slot-delay"></span></div>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">
-        <button id="oc-save" style="padding:8px 14px;border-radius:8px;border:1px solid #38bdf8;background:transparent;color:#38bdf8;cursor:pointer;font-weight:600">Save Key</button>
-        <button id="oc-toggle" style="flex:1;padding:8px 16px;border-radius:8px;border:none;background:#2563eb;color:#fff;cursor:pointer;font-weight:700">Go Live</button>
-        <button id="oc-clip" style="padding:8px 12px;border-radius:8px;border:1px solid #a855f7;background:transparent;color:#c084fc;cursor:pointer;font-weight:600;display:none">Clip 30s</button>
+      <div class="stats">
+        <div class="stat"><span>On air</span><b id="oc-uptime">—</b></div>
+        <div class="stat"><span>Upload</span><b id="oc-kbps">—</b></div>
+        <div class="stat"><span>Dropped frames</span><b id="oc-dropped">—</b></div>
+        <div class="stat" id="oc-audio-stat"><span>Game audio</span><b id="oc-audio">—</b></div>
       </div>
-      <div id="oc-msg" style="margin-top:8px;font-size:12px;color:#cbd5e1;min-height:16px"></div>
+      <div class="card stack">
+        <div class="row" style="flex-wrap:wrap"><h3>Record on console</h3><span class="grow"></span><span id="oc-slot-record"></span><button class="btn" id="oc-clip" hidden>Clip last 30 s</button></div>
+        <div id="oc-slot-recinfo"></div>
+        <div id="oc-slot-recordings"></div>
+        <details>
+          <summary>Console settings</summary>
+          <div class="stack" style="margin-top:12px">
+            <div id="oc-slot-profile"></div>
+            <div id="oc-slot-storage"></div>
+            <div class="row" style="flex-wrap:wrap"><span id="oc-slot-stop"></span><span class="muted small">Ends the preview and frees the encoder. Opening this page starts it again.</span></div>
+          </div>
+        </details>
+      </div>
     </div>
 
-    <div style="background:rgba(15,23,42,.65);border:1px solid #1e293b;border-radius:12px;padding:14px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <span style="font-size:12px;font-weight:700;color:#c084fc;text-transform:uppercase">2. Twitch OAuth Device Login</span>
-        <span id="oc-tw-user" style="font-size:12px;color:#94a3b8">Not connected</span>
-      </div>
-      <div id="oc-tw-setup" style="display:flex;gap:6px;margin-bottom:8px">
-        <input id="oc-tw-cid" type="text" placeholder="Twitch Client ID (from dev.twitch.tv)" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:12px" />
-        <button id="oc-tw-login" style="padding:7px 12px;border-radius:8px;border:none;background:#9146ff;color:#fff;cursor:pointer;font-weight:600;font-size:12px">Login</button>
-        <button id="oc-tw-logout" style="padding:7px 10px;border-radius:8px;border:1px solid #475569;background:transparent;color:#94a3b8;cursor:pointer;font-size:12px;display:none">Logout</button>
-      </div>
-      <div id="oc-tw-code" style="font-size:12px;color:#e9d5ff;margin-bottom:8px;display:none"></div>
-      <div id="oc-tw-meta" style="display:none;flex-direction:column;gap:6px">
-        <div style="display:flex;gap:6px">
-          <input id="oc-tw-title" type="text" placeholder="Stream Title" style="flex:1;padding:6px 9px;border-radius:7px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:12px" />
-          <input id="oc-tw-game" type="text" placeholder="Category / Game" style="width:140px;padding:6px 9px;border-radius:7px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:12px" />
-          <button id="oc-tw-apply" style="padding:6px 10px;border-radius:7px;border:none;background:#7c3aed;color:#fff;cursor:pointer;font-size:12px;font-weight:600">Update</button>
+    <div class="col">
+      <div class="card stack" id="oc-setup" hidden>
+        <h3 style="font-size:16px">Where should OrbisCast stream?</h3>
+        <div class="seg" role="group" aria-label="Streaming service">
+          <button type="button" data-dest="Twitch" aria-pressed="true">Twitch</button>
+          <button type="button" data-dest="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" data-dest="Bilibili" aria-pressed="false">Bilibili</button>
+          <button type="button" data-dest="Custom" aria-pressed="false">Custom</button>
         </div>
-        <div id="oc-chat-box" style="height:86px;overflow-y:auto;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.4;color:#cbd5e1"></div>
-        <div style="display:flex;gap:6px">
-          <input id="oc-chat-in" type="text" placeholder="Send message to Twitch chat..." style="flex:1;padding:6px 9px;border-radius:7px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:12px" />
-          <button id="oc-chat-send" style="padding:6px 10px;border-radius:7px;border:none;background:#2563eb;color:#fff;cursor:pointer;font-size:12px">Send</button>
+        <div class="stack" id="oc-twitch-signin">
+          <label class="field">Twitch Client ID<input type="text" id="oc-tw-cid" autocomplete="off" spellcheck="false" placeholder="From dev.twitch.tv/console/apps"></label>
+          <button class="btn primary" id="oc-tw-login">Sign in with Twitch</button>
+          <div class="stack" id="oc-tw-code" hidden>
+            <div class="small muted">On your phone or laptop, open <a id="oc-tw-link" href="https://www.twitch.tv/activate" target="_blank" rel="noopener">twitch.tv/activate</a> and enter:</div>
+            <div class="code" id="oc-tw-usercode">—</div>
+            <div class="small muted">Waiting for Twitch…</div>
+          </div>
+          <a href="#" class="small" id="oc-use-key">Use a Twitch stream key instead</a>
         </div>
+        <div class="stack" id="oc-key-form" hidden>
+          <label class="field" id="oc-server-field" hidden>RTMP server<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmp://example.com/live/"></label>
+          <label class="field">Stream key<input type="password" id="oc-key" autocomplete="off" spellcheck="false" placeholder="Paste the stream key"></label>
+          <button class="btn primary" id="oc-save">Save on console</button>
+          <div class="small muted">The key is saved on the console and never shown again.</div>
+        </div>
+      </div>
+
+      <div class="card stack" id="oc-dest" hidden>
+        <div class="row">
+          <div class="avatar" id="oc-dest-initial">T</div>
+          <div style="flex:1;min-width:0"><div style="font-weight:600" id="oc-dest-name">Twitch</div><div class="small muted" id="oc-dest-sub">Key saved on console</div></div>
+          <button class="btn" id="oc-change">Change</button>
+        </div>
+        <div class="stack" id="oc-meta" hidden>
+          <label class="field">Title<input type="text" id="oc-title" maxlength="140"></label>
+          <label class="field">Category<input type="text" id="oc-game" placeholder="Search a game"></label>
+          <button class="btn" id="oc-apply">Update stream info</button>
+        </div>
+      </div>
+
+      <div class="card stack" id="oc-chat-card" hidden>
+        <h3>Chat</h3>
+        <div class="chat" id="oc-chat" aria-live="polite"></div>
+        <div class="row"><input type="text" id="oc-chat-in" placeholder="Send a message" style="flex:1"><button class="btn primary" id="oc-chat-send">Send</button></div>
+      </div>
+
+      <div class="card stack small">
+        <h3 class="muted" style="font-size:13px">On the controller</h3>
+        <div class="row"><kbd>L1 + R1 + Touchpad</kbd>Open the quick menu in a game</div>
+        <div class="row"><kbd>L1 + R1 + L3</kbd>Go live or end the broadcast</div>
       </div>
     </div>
   </div>
-</section>
+  <div class="toast" id="oc-toast" role="status" hidden></div>
+</div>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
-  const preset=$('oc-preset'), key=$('oc-key'), save=$('oc-save'), toggle=$('oc-toggle'),
-        clip=$('oc-clip'), badge=$('oc-badge'), uptime=$('oc-uptime'), stats=$('oc-stats'), msg=$('oc-msg'),
-        twCid=$('oc-tw-cid'), twLogin=$('oc-tw-login'), twLogout=$('oc-tw-logout'), twUser=$('oc-tw-user'),
-        twCode=$('oc-tw-code'), twMeta=$('oc-tw-meta'), twTitle=$('oc-tw-title'), twGame=$('oc-tw-game'),
-        twApply=$('oc-tw-apply'), chatBox=$('oc-chat-box'), chatIn=$('oc-chat-in'), chatSend=$('oc-chat-send');
+  const root = $('oc');
+  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
   const TW_SCOPES = 'channel:read:stream_key channel:manage:broadcast clips:edit user:write:chat';
-  let active = false, chatWs = null, pollTimer = null;
+  let settings = {}, status = {}, pick = 'Twitch', editing = false, pollTimer = null, chatWs = null, toastTimer = null;
 
-  function fmtTime(s){
-    const h=String(Math.floor(s/3600)).padStart(2,'0'), m=String(Math.floor((s%3600)/60)).padStart(2,'0'), sc=String(s%60).padStart(2,'0');
-    return h+':'+m+':'+sc;
+  function toast(text){
+    const t = $('oc-toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
   }
-  function buildUrl(){ const v=key.value.trim(); if(!v) return ''; return preset.value ? (preset.value + v) : v; }
-  function getAuth(){ try{ return JSON.parse(localStorage.getItem('orbiscast_tw')||'null'); }catch(e){ return null; } }
-  function setAuth(v){ if(v) localStorage.setItem('orbiscast_tw', JSON.stringify(v)); else localStorage.removeItem('orbiscast_tw'); }
+  function clock(s){ s = s|0; return Math.floor(s/3600) + ':' + String(Math.floor(s%3600/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); }
+  async function post(path){ const r = await fetch(path, {method:'POST'}); return r.json().catch(() => ({ok:false})); }
+  async function loadSettings(){ const r = await fetch('/oc/settings', {cache:'no-store'}); settings = r.ok ? await r.json() : {}; }
+  function saveSettings(){ return post('/oc/settings?data=' + encodeURIComponent(JSON.stringify(settings))); }
 
   async function helix(method, path, body){
-    const a = getAuth(); if(!a) return null;
-    const r = await fetch('https://api.twitch.tv/helix/' + path, {
-      method,
-      headers: Object.assign({'Authorization':'Bearer '+a.token, 'Client-Id':a.cid}, body ? {'Content-Type':'application/json'} : {}),
-      body: body ? JSON.stringify(body) : undefined
-    });
-    if(r.status === 204) return {};
-    return r.json().catch(()=>null);
+    const a = settings.twitch; if(!a || !a.token) return null;
+    const r = await fetch('https://api.twitch.tv/helix/' + path, {method, headers: Object.assign({'Authorization':'Bearer ' + a.token, 'Client-Id':a.cid}, body ? {'Content-Type':'application/json'} : {}), body: body ? JSON.stringify(body) : undefined});
+    if(r.status === 401){ toast('Twitch sign-in expired. Sign in again.'); return null; }
+    return r.status === 204 ? {} : r.json().catch(() => null);
   }
 
+  // Move the console player, recorder and settings from the base page into this layout.
+  function adopt(){
+    const move = (sel, slot) => { const el = document.querySelector(sel); if(el) $(slot).replaceWith(el); };
+    move('body>main .video-shell', 'oc-slot-video');
+    move('#profile-controls', 'oc-slot-profile');
+    move('.audio-controls', 'oc-slot-delay');
+    move('#record-info', 'oc-slot-recinfo');
+    move('#recordings', 'oc-slot-recordings');
+    move('details.storage-settings', 'oc-slot-storage');
+    move('#stop', 'oc-slot-stop');
+    const rec = $('oc-slot-record');
+    ['snapshot','download','record'].forEach(id => { const el = $(id); if(el) rec.parentNode.insertBefore(el, rec); });
+    rec.remove();
+    document.querySelectorAll('body>main dialog').forEach(d => root.append(d));
+    const pc = $('profile-controls'); if(pc){ pc.hidden = false; }
+    const sd = document.querySelector('#oc details.storage-settings'); if(sd){ sd.open = true; sd.querySelector('summary').hidden = true; }
+    $('stop').textContent = 'Stop preview';
+    document.title = 'OrbisCast Web Studio';
+  }
+
+  function render(){
+    const s = status, dest = settings.dest, tw = settings.twitch && settings.twitch.login;
+    const state = s.standby ? 'standby' : s.connected ? 'live' : s.active ? 'connecting' : s.configured ? 'ready' : 'setup';
+    root.dataset.state = state;
+    $('oc-pill').textContent = {standby:'Paused · Remote Play', live:'Live · ' + clock(s.uptime_s), connecting:'Connecting…', ready:'Ready', setup:'Not set up'}[state];
+    const cta = $('oc-cta');
+    cta.textContent = s.active ? 'End broadcast' : 'Go live';
+    cta.disabled = !s.active && (!s.configured || s.standby);
+    $('oc-standby').hidden = !s.standby;
+    $('oc-onair').textContent = (dest || 'Live') + ' · ' + clock(s.uptime_s);
+    $('oc-uptime').textContent = s.active ? clock(s.uptime_s) : '—';
+    $('oc-kbps').textContent = s.connected ? (s.kbps/1000).toFixed(1) + ' Mbps' : '—';
+    const total = (s.frames_sent||0) + (s.frames_dropped||0);
+    $('oc-dropped').textContent = s.active ? (s.frames_dropped||0) + (total ? ' (' + (100*s.frames_dropped/total).toFixed(2) + '%)' : '') : '—';
+    const noAudio = s.connected && !s.audio_sent && s.uptime_s > 5;
+    $('oc-audio').textContent = !s.connected ? '—' : noAudio ? 'Not detected' : 'AAC 128k';
+    $('oc-audio-stat').classList.toggle('warn', noAudio);
+    const showSetup = editing || !s.configured;
+    $('oc-setup').hidden = !showSetup;
+    $('oc-dest').hidden = showSetup;
+    $('oc-meta').hidden = !tw;
+    $('oc-chat-card').hidden = !tw;
+    $('oc-clip').hidden = !tw;
+    $('oc-clip').disabled = !s.connected;
+    $('oc-dest-name').textContent = tw ? 'Twitch · @' + settings.twitch.login : (dest || 'Custom RTMP');
+    $('oc-dest-initial').textContent = (dest || 'R').charAt(0);
+    $('oc-dest-sub').textContent = tw ? 'Signed in · key synced to console' : 'Key saved on console';
+    document.querySelectorAll('#oc .seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dest === pick)));
+    $('oc-twitch-signin').hidden = pick !== 'Twitch' || settings.twitchKeyMode;
+    $('oc-key-form').hidden = pick === 'Twitch' && !settings.twitchKeyMode;
+    $('oc-server-field').hidden = pick !== 'Custom';
+  }
+
+  async function refresh(){
+    try{ const r = await fetch('/rtmp/status', {cache:'no-store'}); status = await r.json(); render(); }
+    catch(e){ $('oc-pill').textContent = 'Console offline'; }
+    const msg = $('message').textContent, lat = $('latency').textContent;
+    $('oc-latency').textContent = lat && msg.indexOf('Live from') === 0 ? 'Preview delay ' + lat.replace(/^\D*/, '') : msg;
+  }
+
+  $('oc-cta').onclick = async () => {
+    const cta = $('oc-cta'); cta.disabled = true;
+    if(status.active){ await post('/rtmp/stop'); toast('Broadcast ended.'); }
+    else{ const j = await post('/rtmp/start'); toast(j.ok ? 'Going live on ' + (settings.dest || 'your server') + '…' : 'Couldn\'t start. Check the stream key, then try again.'); }
+    refresh();
+  };
+
+  document.querySelectorAll('#oc .seg button').forEach(b => b.onclick = () => { pick = b.dataset.dest; settings.twitchKeyMode = false; render(); });
+  $('oc-use-key').onclick = e => { e.preventDefault(); settings.twitchKeyMode = true; render(); };
+  $('oc-change').onclick = () => { editing = true; pick = settings.dest && PRESETS[settings.dest] !== undefined ? settings.dest : 'Twitch'; render(); };
+
+  $('oc-save').onclick = async () => {
+    const key = $('oc-key').value.trim(), server = $('oc-server').value.trim();
+    if(!key){ toast('Paste a stream key first.'); return; }
+    const url = pick === 'Custom' ? (/^rtmps?:\/\//.test(key) ? key : server.replace(/\/?$/, '/') + key) : PRESETS[pick] + key;
+    const j = await post('/rtmp/config?url=' + encodeURIComponent(url));
+    if(!j.ok){ toast('That RTMP address isn\'t valid. Check the server and key.'); return; }
+    settings.dest = pick === 'Custom' ? 'Custom RTMP' : pick;
+    if(pick !== 'Twitch') delete settings.twitch;
+    delete settings.twitchKeyMode;
+    await saveSettings();
+    $('oc-key').value = ''; editing = false;
+    toast(settings.dest + ' key saved on the console.');
+    refresh();
+  };
+
+  $('oc-tw-login').onclick = async () => {
+    const cid = $('oc-tw-cid').value.trim();
+    if(!cid){ toast('Enter your Twitch Client ID first.'); return; }
+    const r = await fetch('https://id.twitch.tv/oauth2/device', {method:'POST', body:new URLSearchParams({client_id:cid, scopes:TW_SCOPES})});
+    const d = await r.json().catch(() => ({}));
+    if(!d.device_code){ toast('Twitch didn\'t accept that Client ID. Check it on dev.twitch.tv.'); return; }
+    $('oc-tw-code').hidden = false;
+    $('oc-tw-usercode').textContent = d.user_code;
+    $('oc-tw-link').href = d.verification_uri || 'https://www.twitch.tv/activate';
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      const tr = await fetch('https://id.twitch.tv/oauth2/token', {method:'POST', body:new URLSearchParams({client_id:cid, scopes:TW_SCOPES, device_code:d.device_code, grant_type:'urn:ietf:params:oauth:grant-type:device_code'})});
+      const td = await tr.json().catch(() => ({}));
+      if(!tr.ok || !td.access_token) return;
+      clearInterval(pollTimer);
+      $('oc-tw-code').hidden = true;
+      settings.twitch = {cid, token:td.access_token, refresh:td.refresh_token || ''};
+      await syncTwitch(true);
+    }, Math.max(5, d.interval || 5) * 1000);
+  };
+
+  async function syncTwitch(fresh){
+    const a = settings.twitch; if(!a || !a.token) return;
+    $('oc-tw-cid').value = a.cid;
+    const u = await helix('GET', 'users');
+    if(!u || !u.data || !u.data[0]) return;
+    a.id = u.data[0].id; a.login = u.data[0].login;
+    if(fresh){
+      const sk = await helix('GET', 'streams/key?broadcaster_id=' + encodeURIComponent(a.id));
+      if(sk && sk.data && sk.data[0]){
+        await post('/rtmp/config?url=' + encodeURIComponent(PRESETS.Twitch + sk.data[0].stream_key));
+        settings.dest = 'Twitch'; editing = false;
+        await saveSettings();
+        toast('Signed in as @' + a.login + '. Stream key saved on the console.');
+      }
+    }
+    const ch = await helix('GET', 'channels?broadcaster_id=' + encodeURIComponent(a.id));
+    if(ch && ch.data && ch.data[0]){ $('oc-title').value = ch.data[0].title || ''; $('oc-game').value = ch.data[0].game_name || ''; }
+    connectChat(a.login);
+    refresh();
+  }
+
+  $('oc-apply').onclick = async () => {
+    const a = settings.twitch; if(!a || !a.id) return;
+    const body = {title:$('oc-title').value.trim()}, g = $('oc-game').value.trim();
+    if(g){ const sr = await helix('GET', 'search/categories?first=1&query=' + encodeURIComponent(g)); if(sr && sr.data && sr.data[0]){ body.game_id = sr.data[0].id; $('oc-game').value = sr.data[0].name; } }
+    const res = await helix('PATCH', 'channels?broadcaster_id=' + encodeURIComponent(a.id), body);
+    if(res) toast('Stream info updated on Twitch.');
+  };
+
+  $('oc-clip').onclick = async () => {
+    const a = settings.twitch; if(!a || !a.id) return;
+    const cr = await helix('POST', 'clips?broadcaster_id=' + encodeURIComponent(a.id));
+    toast(cr && cr.data && cr.data[0] ? 'Clip saved. Edit it on Twitch.' : 'Couldn\'t create a clip. Twitch needs the stream to be live.');
+  };
+
   function connectChat(login){
-    if(chatWs){ try{ chatWs.close(); }catch(e){} chatWs=null; }
-    if(!login) return;
-    chatBox.textContent = '';
-    const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
-    chatWs = ws;
-    ws.onopen = () => { ws.send('NICK justinfan'+Math.floor(10000+Math.random()*89999)); ws.send('JOIN #'+login.toLowerCase()); };
+    if(chatWs) chatWs.close();
+    const box = $('oc-chat'); box.textContent = '';
+    const ws = chatWs = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+    ws.onopen = () => { ws.send('NICK justinfan' + Math.floor(10000 + Math.random()*89999)); ws.send('JOIN #' + login.toLowerCase()); };
     ws.onmessage = e => {
       for(const line of e.data.split('\r\n')){
         if(line.startsWith('PING')) ws.send('PONG :tmi.twitch.tv');
         const m = line.match(/^:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :(.*)$/);
-        if(m){
-          const div = document.createElement('div');
-          const b = document.createElement('b'); b.style.color='#93c5fd'; b.textContent=m[1]+': ';
-          div.appendChild(b); div.appendChild(document.createTextNode(m[2]));
-          chatBox.appendChild(div);
-          while(chatBox.children.length > 60) chatBox.removeChild(chatBox.firstChild);
-          chatBox.scrollTop = chatBox.scrollHeight;
-        }
+        if(!m) continue;
+        const div = document.createElement('div'), b = document.createElement('b');
+        b.textContent = m[1] + ' '; div.append(b, document.createTextNode(m[2])); box.append(div);
+        while(box.children.length > 80) box.firstChild.remove();
+        box.scrollTop = box.scrollHeight;
       }
     };
   }
-
-  async function syncTwitchAccount(){
-    const a = getAuth();
-    if(a && a.cid) twCid.value = a.cid;
-    if(!a || !a.token){
-      twUser.textContent = 'Not connected'; twLogout.style.display='none'; twMeta.style.display='none'; clip.style.display='none';
-      return;
-    }
-    const u = await helix('GET', 'users');
-    if(!u || !u.data || !u.data[0]){ twUser.textContent='Token expired'; return; }
-    a.id = u.data[0].id; a.login = u.data[0].login; setAuth(a);
-    twUser.textContent = '@' + a.login;
-    twLogout.style.display = 'inline-block';
-    twMeta.style.display = 'flex';
-    clip.style.display = 'inline-block';
-
-    const sk = await helix('GET', 'streams/key?broadcaster_id=' + encodeURIComponent(a.id));
-    if(sk && sk.data && sk.data[0] && sk.data[0].stream_key){
-      const full = 'rtmp://ingest.global-contribute.live-video.net/app/' + sk.data[0].stream_key;
-      await fetch('/rtmp/config?url=' + encodeURIComponent(full), {method:'POST'});
-      msg.textContent = 'Twitch stream key synced to PS4 (0600).';
-    }
-    const ch = await helix('GET', 'channels?broadcaster_id=' + encodeURIComponent(a.id));
-    if(ch && ch.data && ch.data[0]){ twTitle.value = ch.data[0].title || ''; twGame.value = ch.data[0].game_name || ''; }
-    connectChat(a.login);
-  }
-
-  twLogin.onclick = async () => {
-    const cid = twCid.value.trim();
-    if(!cid){ msg.textContent = 'Enter your Twitch Client ID first (dev.twitch.tv).'; return; }
-    localStorage.setItem('orbiscast_tw_cid', cid);
-    const body = new URLSearchParams({client_id: cid, scopes: TW_SCOPES});
-    const r = await fetch('https://id.twitch.tv/oauth2/device', {method:'POST', body});
-    const d = await r.json();
-    if(!d.device_code){ msg.textContent = 'Device login failed: ' + (d.message || r.status); return; }
-    twCode.style.display = 'block';
-    twCode.textContent = '';
-    const link = document.createElement('a');
-    link.href = d.verification_uri || 'https://www.twitch.tv/activate';
-    link.target = '_blank'; link.style.color = '#38bdf8';
-    link.textContent = link.href;
-    twCode.appendChild(document.createTextNode('Open '));
-    twCode.appendChild(link);
-    twCode.appendChild(document.createTextNode(' and enter code: ' + d.user_code));
-
-    if(pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
-      const tb = new URLSearchParams({client_id: cid, scopes: TW_SCOPES, device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code'});
-      const tr = await fetch('https://id.twitch.tv/oauth2/token', {method:'POST', body: tb});
-      const td = await tr.json();
-      if(tr.ok && td.access_token){
-        clearInterval(pollTimer); pollTimer = null;
-        twCode.style.display = 'none';
-        setAuth({cid, token: td.access_token, refresh: td.refresh_token || ''});
-        await syncTwitchAccount();
-      }
-    }, Math.max(5, d.interval || 5) * 1000);
-  };
-
-  twLogout.onclick = () => {
-    setAuth(null);
-    if(chatWs){ try{ chatWs.close(); }catch(e){} chatWs=null; }
-    syncTwitchAccount();
-  };
-
-  twApply.onclick = async () => {
-    const a = getAuth(); if(!a || !a.id) return;
-    const payload = {title: twTitle.value.trim()};
-    const g = twGame.value.trim();
-    if(g){
-      const sr = await helix('GET', 'search/categories?first=1&query=' + encodeURIComponent(g));
-      if(sr && sr.data && sr.data[0]) payload.game_id = sr.data[0].id;
-    }
-    await helix('PATCH', 'channels?broadcaster_id=' + encodeURIComponent(a.id), payload);
-    msg.textContent = 'Updated Twitch title & category.';
-  };
-
-  clip.onclick = async () => {
-    const a = getAuth(); if(!a || !a.id) return;
-    const cr = await helix('POST', 'clips?broadcaster_id=' + encodeURIComponent(a.id));
-    if(cr && cr.data && cr.data[0]) msg.textContent = 'Clip created: ' + cr.data[0].edit_url;
-    else msg.textContent = 'Clip failed (must be live on Twitch).';
-  };
-
-  chatSend.onclick = async () => {
-    const a = getAuth(), txt = chatIn.value.trim();
+  $('oc-chat-send').onclick = async () => {
+    const a = settings.twitch, txt = $('oc-chat-in').value.trim();
     if(!a || !a.id || !txt) return;
-    await helix('POST', 'chat/messages', {broadcaster_id: a.id, sender_id: a.id, message: txt});
-    chatIn.value = '';
+    const r = await helix('POST', 'chat/messages', {broadcaster_id:a.id, sender_id:a.id, message:txt});
+    if(r) $('oc-chat-in').value = '';
   };
+  $('oc-chat-in').onkeydown = e => { if(e.key === 'Enter' && !e.isComposing) $('oc-chat-send').click(); };
 
-  async function refresh(){
-    try{
-      const r=await fetch('/rtmp/status'), s=await r.json();
-      active=!!s.active;
-      const standby=!!s.standby;
-      badge.textContent=standby?'STANDBY (Remote Play)':(s.connected?'LIVE':(s.active?'CONNECTING':'IDLE'));
-      badge.style.background=standby?'#b45309':(s.connected?'#dc2626':(s.active?'#d97706':'#1e293b'));
-      badge.style.color='#fff';
-      uptime.textContent=fmtTime(s.uptime_s||0);
-      toggle.disabled=standby;
-      toggle.style.opacity=standby?'0.55':'1';
-      toggle.textContent=standby?'Remote Play Active':(active?'Stop Broadcast':'Go Live');
-      toggle.style.background=standby?'#475569':(active?'#dc2626':'#2563eb');
-      stats.textContent='Video: '+s.frames_sent+' · Audio: '+(s.audio_sent||0)+' · '+(s.kbps||0)+' kbps · Dropped: '+s.frames_dropped+(s.reconnects?(' · Reconnects: '+s.reconnects):'')+' · '+(s.configured?'Key saved':'No key');
-      if(standby) msg.textContent='Capture paused while Remote Play is connected. Disconnect Remote Play to resume automatically.';
-      else if(s.last_error) msg.textContent='RTMP status code: '+s.last_error;
-    }catch(e){}
+  async function init(){
+    adopt();
+    fetch('/config.json', {cache:'no-store'}).then(r => r.json()).then(c => { $('oc-console').textContent = (c.platform || 'Console') + ' · ' + c.height + 'p' + Math.round(c.fps || 60) + ' · Hardware H.264'; }).catch(() => {});
+    await loadSettings().catch(() => {});
+    if(settings.twitch && settings.twitch.cid) $('oc-tw-cid').value = settings.twitch.cid;
+    await refresh();
+    syncTwitch(false);
+    setInterval(refresh, 1500);
   }
-  save.onclick=async()=>{
-    const u=buildUrl(); if(!u){ msg.textContent='Enter a stream key or RTMP URL first.'; return; }
-    const r=await fetch('/rtmp/config?url='+encodeURIComponent(u),{method:'POST'});
-    const j=await r.json(); msg.textContent=j.ok?'Saved to /data/orbiscast/rtmp.cfg (0600).':'Invalid RTMP URL.';
-    key.value=''; refresh();
-  };
-  toggle.onclick=async()=>{
-    if(active){
-      await fetch('/rtmp/stop',{method:'POST'}); msg.textContent='Broadcast stopped.';
-    }else{
-      const u=buildUrl();
-      const q=u?('?url='+encodeURIComponent(u)):'';
-      const r=await fetch('/rtmp/start'+q,{method:'POST'});
-      const j=await r.json(); msg.textContent=j.ok?'Broadcast started.':'Failed to start (login or save stream key first).';
-    }
-    refresh();
-  };
-  const savedCid = localStorage.getItem('orbiscast_tw_cid');
-  if(savedCid && !twCid.value) twCid.value = savedCid;
-  syncTwitchAccount();
-  setInterval(refresh, 1500); refresh();
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
