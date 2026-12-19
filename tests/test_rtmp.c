@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 static void test_url_parse(void) {
@@ -233,7 +234,7 @@ static void test_rtmp_bridge_standby_and_av(void) {
     if (strstr(status_buf, "\"connected\":true") != NULL) {
       break;
     }
-    usleep(25000);
+    nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
   }
   assert(strstr(status_buf, "\"connected\":true") != NULL);
   assert(strstr(status_buf, "\"version\":\"") != NULL);
@@ -264,7 +265,7 @@ static void test_rtmp_bridge_standby_and_av(void) {
         strstr(status_buf, "\"audio_sent\":1") != NULL) {
       break;
     }
-    usleep(25000);
+    nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
   }
   assert(strstr(status_buf, "\"frames_sent\":1") != NULL);
   assert(strstr(status_buf, "\"audio_sent\":1") != NULL);
