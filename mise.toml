@@ -6,14 +6,15 @@ postinstall = "hk install --mise"
 
 [tasks.syntax-format]
 run = """
-cc -std=c11 -Wall -Wextra -Werror -pedantic -fsyntax-only src/*.c src/rtmp/*.c src/audio/*.c tests/*.c
+cc -std=c11 -Wall -Wextra -Werror -pedantic -Ithird_party/bearssl/inc -Ithird_party/bearssl -fsyntax-only src/*.c src/rtmp/*.c src/audio/*.c tests/*.c
 bash scripts/check-format.sh
 """
 
 [tasks.test]
 run = """
 mkdir -p build
-cc -std=c11 -Wall -Wextra -Werror -pedantic src/*.c src/rtmp/*.c src/audio/*.c tests/*.c -lpthread -o build/orbiscast-tests
+bash scripts/build-bearssl.sh build/libbearssl.a
+cc -std=c11 -Wall -Wextra -Werror -pedantic -Ithird_party/bearssl/inc -Ithird_party/bearssl src/*.c src/rtmp/*.c src/audio/*.c tests/*.c build/libbearssl.a -lpthread -o build/orbiscast-tests
 ./build/orbiscast-tests
 """
 

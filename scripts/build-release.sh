@@ -30,10 +30,12 @@ trap 'rm -rf "$TMP_STAGE"' EXIT
 cp -R "$PBS_SRC/payload" "$TMP_STAGE/payload"
 cp -R "$PBS_SRC/tools" "$TMP_STAGE/tools"
 printf '%s\n' "$VERSION" > "$TMP_STAGE/VERSION"
-mkdir -p "$TMP_STAGE/payload/src/ps4_stream" "$TMP_STAGE/plugin" "$TMP_STAGE/launcher" "$TMP_STAGE/assets" "$TMP_STAGE/web"
+mkdir -p "$TMP_STAGE/payload/src/ps4_stream" "$TMP_STAGE/plugin" "$TMP_STAGE/launcher" "$TMP_STAGE/assets" "$TMP_STAGE/web" "$TMP_STAGE/third_party" "$TMP_STAGE/scripts"
 cp "$ROOT"/src/stream_target.h "$ROOT"/src/stream_target.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/rtmp/*.h "$ROOT"/src/rtmp/*.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/audio/*.h "$ROOT"/src/audio/*.c "$TMP_STAGE/payload/src/ps4_stream/"
+cp -R "$ROOT/third_party/bearssl" "$TMP_STAGE/third_party/"
+cp "$ROOT/scripts/build-bearssl.sh" "$TMP_STAGE/scripts/"
 sed -i.bak 's|\.\./rtmp/rtmp_bridge\.h|rtmp_bridge.h|g' "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c" && rm -f "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c.bak"
 cp "$ROOT/plugin/orbiscast_audio_tap.c" "$TMP_STAGE/plugin/"
 cp "$ROOT/launcher/main.c" "$ROOT/launcher/xmb_gfx.h" "$ROOT/launcher/xmb_ui.h" "$ROOT/launcher/stb_truetype.h" "$TMP_STAGE/launcher/"
@@ -298,7 +300,7 @@ static int oc_parse_url_payload(const char *raw, size_t len, char *out, size_t c
   while (len > 0 && (*raw == ' ' || *raw == '\\t')) { raw++; len--; }
   if (len == 0) { out[0] = '\\0'; return 0; }
   if (len >= 4 && !strncmp(raw, "url=", 4)) {
-    char tmp[512];
+    char tmp[1024];
     if (len - 4 >= sizeof tmp) return -1;
     memcpy(tmp, raw + 4, len - 4);
     tmp[len - 4] = '\\0';
@@ -450,13 +452,13 @@ rtmp_routes = route_anchor + """
       reply(fd, "application/json", "{\\"ok\\":false}", 12);
     }
   } else if (!strcmp(method, "POST") && (!strcmp(path, "/rtmp/config") || !strncmp(path, "/rtmp/config?url=", 17))) {
-    char decoded[512] = {0};
+    char decoded[1024] = {0};
     int valid_req = 0;
     if (!strncmp(path, "/rtmp/config?url=", 17)) {
       oc_urldecode(path + 17, decoded, sizeof(decoded));
       valid_req = decoded[0] != '\\0';
     } else {
-      char raw[512];
+      char raw[1024];
       size_t raw_len = 0;
       if (oc_read_post_body(fd, request, used, raw, sizeof(raw), &raw_len) == 0 &&
           oc_parse_url_payload(raw, raw_len, decoded, sizeof(decoded)) == 0 && decoded[0]) {
@@ -467,12 +469,12 @@ rtmp_routes = route_anchor + """
     if (rc == 0) reply(fd, "application/json", "{\\"ok\\":true}", 11);
     else reply(fd, "application/json", "{\\"ok\\":false}", 12);
   } else if (!strcmp(method, "POST") && (!strcmp(path, "/rtmp/start") || !strncmp(path, "/rtmp/start?url=", 16))) {
-    char decoded[512] = {0};
+    char decoded[1024] = {0};
     int body_err = 0;
     if (!strncmp(path, "/rtmp/start?url=", 16)) {
       oc_urldecode(path + 16, decoded, sizeof(decoded));
     } else {
-      char raw[512];
+      char raw[1024];
       size_t raw_len = 0;
       int brc = oc_read_post_body(fd, request, used, raw, sizeof(raw), &raw_len);
       if (brc < 0 || (brc == 0 && raw_len > 0 && oc_parse_url_payload(raw, raw_len, decoded, sizeof(decoded)) != 0)) {
@@ -529,11 +531,11 @@ src_anchor = '"$root/src/common/http/server.c"'
 assert src_anchor in bld
 bld = bld.replace(
     src_anchor,
-    src_anchor + ' "$root/src/ps4_stream/stream_target.c" "$root/src/ps4_stream/amf0.c" "$root/src/ps4_stream/h264_flv.c" "$root/src/ps4_stream/rtmp_client.c" "$root/src/ps4_stream/rtmp_bridge.c" "$root/src/ps4_stream/aac_udp.c" "${VO_AACENC_LIB:-/opt/vo-aacenc/lib/libvo-aacenc.a}"',
+    src_anchor + ' "$root/src/ps4_stream/stream_target.c" "$root/src/ps4_stream/amf0.c" "$root/src/ps4_stream/h264_flv.c" "$root/src/ps4_stream/rtmp_tls.c" "$root/src/ps4_stream/rtmp_client.c" "$root/src/ps4_stream/rtmp_bridge.c" "$root/src/ps4_stream/aac_udp.c" "${VO_AACENC_LIB:-/opt/vo-aacenc/lib/libvo-aacenc.a}" "${BEARSSL_LIB:-/work/out/libbearssl.a}"',
 )
 bld = bld.replace(
     'includes=(-I"$root/src" -I"$root/build/generated")',
-    f'includes=(-I"$root/src" -I"$root/build/generated" -I/opt/vo-aacenc/include -DORBISCAST_HAS_VO_AACENC=1 -DORBISCAST_PS4_NOTIFY=1 -DORBISCAST_VERSION=\\"{app_version}\\")',
+    f'includes=(-I"$root/src" -I"$root/build/generated" -I/opt/vo-aacenc/include -I/work/third_party/bearssl/inc -I/work/third_party/bearssl -DORBISCAST_HAS_VO_AACENC=1 -DORBISCAST_PS4_NOTIFY=1 -DORBISCAST_VERSION=\\"{app_version}\\")',
     1,
 )
 open(bld_path, "w", encoding="utf-8").write(bld)
@@ -779,7 +781,7 @@ m = m.replace(m_retry, m_retry_fix, 1)
 open(main_path, "w", encoding="utf-8").write(m)
 PY
 
-tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
+tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
   set -euo pipefail
   docker run --rm -v /tmp/orbiscast-rel:/work ps4-stream-builder:latest bash -c 'rm -rf /work/* && chmod 777 /work' 2>/dev/null || mkdir -p /tmp/orbiscast-rel
   tar -xzf - -C /tmp/orbiscast-rel
@@ -794,7 +796,10 @@ tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web | ss
       mkdir -p /work/out /work/stage/sce_sys/about /work/stage/sce_module
 
       echo \"=== [1/4] Building orbiscast-daemon.elf (PS4) ===\"
-      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc.a bash payload/build.sh ps4 stream
+      AR_BIN=\$(command -v llvm-ar || command -v ar)
+      CC=\"\$PS4_PAYLOAD_SDK/bin/orbis-clang\" AR=\"\$AR_BIN\" BEARSSL_DIR=/work/third_party/bearssl \
+        bash /work/scripts/build-bearssl.sh /work/out/libbearssl-ps4.a /work/out/bearssl-ps4-obj
+      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc.a BEARSSL_LIB=/work/out/libbearssl-ps4.a bash payload/build.sh ps4 stream
       cp payload/build/ps4/pbs-remote-stream.elf /work/out/orbiscast-daemon.elf
       OBJDUMP=\$(command -v llvm-objdump || command -v objdump || echo \$PS4_PAYLOAD_SDK/bin/llvm-objdump)
       \$OBJDUMP -d --disassemble-symbols=__kernel_init /work/out/orbiscast-daemon.elf > /tmp/kinit.dis
@@ -864,7 +869,9 @@ tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web | ss
       \$PKGT pkg_validate /work/out/OrbisCast-v$VERSION.pkg
 
       echo \"=== [4/4] Building orbiscast-ps5.elf (PS5 Experimental) ===\"
-      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc-ps5.a bash payload/build.sh ps5 stream
+      CC=\"\$PS5_PAYLOAD_SDK/bin/prospero-clang\" AR=\"\$AR_BIN\" BEARSSL_DIR=/work/third_party/bearssl \
+        bash /work/scripts/build-bearssl.sh /work/out/libbearssl-ps5.a /work/out/bearssl-ps5-obj
+      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc-ps5.a BEARSSL_LIB=/work/out/libbearssl-ps5.a bash payload/build.sh ps5 stream
       cp payload/build/ps5/pbs.elf /work/out/orbiscast-ps5.elf
       readelf -h /work/out/orbiscast-ps5.elf | grep -E \"Class:|Data:|OS/ABI:|Type:|Machine:|Entry point\"
       \$PS5_PAYLOAD_SDK/bin/llvm-nm /work/out/orbiscast-ps5.elf | grep -E \"ps4_rtmp_bridge_start|orbiscast_audio_feed_f32le|voGetAACEncAPI\" | head -n 10

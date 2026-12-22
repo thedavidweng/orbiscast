@@ -8,6 +8,8 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <bearssl.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -19,19 +21,46 @@
 static void test_url_parse(void) {
   ps4_rtmp_url_t u;
   assert(ps4_rtmp_parse_url("rtmp://live.twitch.tv/app/live_test_key", &u) == 0);
+  assert(u.use_tls == 0);
   assert(strcmp(u.host, "live.twitch.tv") == 0);
   assert(u.port == 1935);
   assert(strcmp(u.app, "app") == 0);
   assert(strcmp(u.stream_key, "live_test_key") == 0);
 
   assert(ps4_rtmp_parse_url("rtmp://127.0.0.1:19350/live/demo", &u) == 0);
+  assert(u.use_tls == 0);
   assert(strcmp(u.host, "127.0.0.1") == 0);
   assert(u.port == 19350);
   assert(strcmp(u.app, "live") == 0);
   assert(strcmp(u.stream_key, "demo") == 0);
 
+  assert(ps4_rtmp_parse_url("rtmps://live-api-s.facebook.com:443/rtmp/FB-12345-0-test_key", &u) == 0);
+  assert(u.use_tls == 1);
+  assert(strcmp(u.host, "live-api-s.facebook.com") == 0);
+  assert(u.port == 443);
+  assert(strcmp(u.app, "rtmp") == 0);
+  assert(strcmp(u.stream_key, "FB-12345-0-test_key") == 0);
+
+  assert(ps4_rtmp_parse_url("rtmps://live-api-s.facebook.com/rtmp/12345?s_bl=1&s_ps=1&a=test", &u) == 0);
+  assert(u.use_tls == 1);
+  assert(strcmp(u.host, "live-api-s.facebook.com") == 0);
+  assert(u.port == 443);
+  assert(strcmp(u.app, "rtmp") == 0);
+  assert(strcmp(u.stream_key, "12345?s_bl=1&s_ps=1&a=test") == 0);
+
+  char long_key[321];
+  memset(long_key, 'a', 320);
+  long_key[320] = '\0';
+  char long_url[512];
+  snprintf(long_url, sizeof(long_url), "rtmps://live-api-s.facebook.com:443/rtmp/%s", long_key);
+  assert(ps4_rtmp_parse_url(long_url, &u) == 0);
+  assert(u.use_tls == 1);
+  assert(strcmp(u.stream_key, long_key) == 0);
+
   assert(ps4_rtmp_parse_url("http://example.com/a/b", &u) != 0);
   assert(ps4_rtmp_parse_url("rtmp://host/onlyapp", &u) != 0);
+  assert(ps4_rtmp_parse_url("rtmps://live-api-s.facebook.com:443/rtmp/", &u) != 0);
+  assert(ps4_rtmp_parse_url("rtmps://live-api-s.facebook.com:99999/rtmp/key", &u) != 0);
 
   const char *invalid_ports[] = {
       "", "0", "65536", "1935junk", "1935:80", "+1935", " 1935", "-1",
@@ -191,6 +220,223 @@ static void test_rtmp_loopback(void) {
   assert(mock.total_received > 6200);
 }
 
+static const unsigned char TEST_TLS_CERT_DER[] = {
+    0x30, 0x82, 0x01, 0x6c, 0x30, 0x82, 0x01, 0x11, 0xa0, 0x03, 0x02, 0x01,
+    0x02, 0x02, 0x14, 0x03, 0x4c, 0xb9, 0x4c, 0x8c, 0x62, 0x5b, 0xdf, 0xe9,
+    0x7c, 0x5b, 0xa6, 0x7e, 0x12, 0x43, 0x66, 0x46, 0x58, 0x1b, 0x53, 0x30,
+    0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02, 0x30,
+    0x14, 0x31, 0x12, 0x30, 0x10, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x09,
+    0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x68, 0x6f, 0x73, 0x74, 0x30, 0x20, 0x17,
+    0x0d, 0x32, 0x30, 0x30, 0x31, 0x30, 0x31, 0x30, 0x30, 0x30, 0x30, 0x30,
+    0x30, 0x5a, 0x18, 0x0f, 0x32, 0x30, 0x39, 0x39, 0x31, 0x32, 0x33, 0x31,
+    0x32, 0x33, 0x35, 0x39, 0x35, 0x39, 0x5a, 0x30, 0x14, 0x31, 0x12, 0x30,
+    0x10, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x09, 0x6c, 0x6f, 0x63, 0x61,
+    0x6c, 0x68, 0x6f, 0x73, 0x74, 0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a,
+    0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
+    0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04, 0x6d, 0x12, 0x10, 0xde,
+    0x02, 0xdd, 0x4d, 0x6f, 0xf6, 0xdb, 0xa2, 0x39, 0x26, 0x21, 0x6e, 0x95,
+    0x96, 0xa2, 0x6c, 0x32, 0xad, 0xe4, 0xc7, 0x30, 0xfd, 0xfd, 0x7a, 0xc8,
+    0xba, 0x7e, 0xdc, 0x82, 0x76, 0x4c, 0x34, 0xc9, 0xfc, 0x8e, 0xa9, 0x17,
+    0x6b, 0x35, 0x07, 0xfe, 0x1e, 0xff, 0xf5, 0x62, 0x51, 0xb3, 0x60, 0x60,
+    0xbf, 0x94, 0xe6, 0x41, 0x6b, 0xdd, 0x83, 0x7e, 0xee, 0x20, 0xa1, 0xe8,
+    0xa3, 0x3f, 0x30, 0x3d, 0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x01,
+    0x01, 0xff, 0x04, 0x05, 0x30, 0x03, 0x01, 0x01, 0xff, 0x30, 0x0e, 0x06,
+    0x03, 0x55, 0x1d, 0x0f, 0x01, 0x01, 0xff, 0x04, 0x04, 0x03, 0x02, 0x02,
+    0x84, 0x30, 0x1a, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, 0x13, 0x30, 0x11,
+    0x82, 0x09, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x68, 0x6f, 0x73, 0x74, 0x87,
+    0x04, 0x7f, 0x00, 0x00, 0x01, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48,
+    0xce, 0x3d, 0x04, 0x03, 0x02, 0x03, 0x49, 0x00, 0x30, 0x46, 0x02, 0x21,
+    0x00, 0xfc, 0xdc, 0x56, 0x5d, 0xf0, 0x07, 0x55, 0xad, 0xda, 0xca, 0xd8,
+    0x6e, 0x4f, 0xcf, 0x64, 0xf8, 0x60, 0x53, 0xf8, 0xd5, 0x12, 0xa3, 0x89,
+    0xd9, 0x7d, 0x37, 0xc5, 0x3f, 0xa0, 0xfd, 0x8f, 0x20, 0x02, 0x21, 0x00,
+    0xa7, 0xfc, 0xd6, 0xee, 0x7a, 0x62, 0xf3, 0x73, 0x1b, 0xc2, 0xdc, 0x40,
+    0x86, 0x20, 0x42, 0x1e, 0x74, 0x85, 0x89, 0x27, 0x2e, 0xd1, 0x9d, 0x3c,
+    0xb9, 0x4f, 0x48, 0x83, 0x67, 0xfc, 0x68, 0xfe,
+};
+static const unsigned char TEST_TLS_EC_PRIV[] = {
+    0x42, 0xfc, 0x95, 0x70, 0xb8, 0x0b, 0x4d, 0x7e, 0xb0, 0x0a, 0xe1, 0x69,
+    0xfb, 0x15, 0x86, 0xd2, 0x32, 0x6a, 0xaf, 0x30, 0x04, 0x34, 0xf8, 0x3f,
+    0x0d, 0xfe, 0x6f, 0xd1, 0xea, 0xf6, 0x0e, 0xec,
+};
+static const unsigned char TEST_TLS_EC_PUB[] = {
+    0x04, 0x6d, 0x12, 0x10, 0xde, 0x02, 0xdd, 0x4d, 0x6f, 0xf6, 0xdb, 0xa2,
+    0x39, 0x26, 0x21, 0x6e, 0x95, 0x96, 0xa2, 0x6c, 0x32, 0xad, 0xe4, 0xc7,
+    0x30, 0xfd, 0xfd, 0x7a, 0xc8, 0xba, 0x7e, 0xdc, 0x82, 0x76, 0x4c, 0x34,
+    0xc9, 0xfc, 0x8e, 0xa9, 0x17, 0x6b, 0x35, 0x07, 0xfe, 0x1e, 0xff, 0xf5,
+    0x62, 0x51, 0xb3, 0x60, 0x60, 0xbf, 0x94, 0xe6, 0x41, 0x6b, 0xdd, 0x83,
+    0x7e, 0xee, 0x20, 0xa1, 0xe8,
+};
+static const unsigned char TEST_TLS_DN[] = {
+    0x30, 0x14, 0x31, 0x12, 0x30, 0x10, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c,
+    0x09, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x68, 0x6f, 0x73, 0x74,
+};
+
+static int test_tls_sock_read(void *ctx, unsigned char *buf, size_t len) {
+  int fd = *(int *)ctx;
+  for (;;) {
+    ssize_t n = recv(fd, buf, len, 0);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    return (int)n;
+  }
+}
+
+static int test_tls_sock_write(void *ctx, const unsigned char *buf, size_t len) {
+  int fd = *(int *)ctx;
+  for (;;) {
+    ssize_t n = send(fd, buf, len, 0);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    return (int)n;
+  }
+}
+
+typedef struct {
+  int listen_fd;
+  size_t total_received;
+  int handshake_ok;
+  int saw_rtmps_tcurl;
+  int expected_conns;
+} mock_rtmps_t;
+
+static void *mock_rtmps_server(void *arg) {
+  mock_rtmps_t *m = (mock_rtmps_t *)arg;
+  br_x509_certificate chain = {(unsigned char *)TEST_TLS_CERT_DER, sizeof(TEST_TLS_CERT_DER)};
+  br_ec_private_key sk = {BR_EC_secp256r1, (unsigned char *)TEST_TLS_EC_PRIV, sizeof(TEST_TLS_EC_PRIV)};
+  unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
+
+  for (int conn_idx = 0; conn_idx < m->expected_conns; conn_idx++) {
+    int c = accept(m->listen_fd, NULL, NULL);
+    if (c < 0) {
+      break;
+    }
+    br_ssl_server_context sc;
+    br_sslio_context ioc;
+    br_ssl_server_init_full_ec(&sc, &chain, 1, BR_KEYTYPE_EC, &sk);
+    br_ssl_engine_set_buffer(&sc.eng, iobuf, sizeof(iobuf), 1);
+    br_ssl_server_reset(&sc);
+    br_sslio_init(&ioc, &sc.eng, test_tls_sock_read, &c, test_tls_sock_write, &c);
+
+    uint8_t c0c1[1537];
+    if (br_sslio_read_all(&ioc, c0c1, sizeof(c0c1)) == 0 && c0c1[0] == 0x03) {
+      uint8_t s0s1s2[1 + 1536 + 1536];
+      memset(s0s1s2, 0x42, sizeof(s0s1s2));
+      s0s1s2[0] = 0x03;
+      memcpy(s0s1s2 + 1537, c0c1 + 1, 1536);
+      if (br_sslio_write_all(&ioc, s0s1s2, sizeof(s0s1s2)) == 0 &&
+          br_sslio_flush(&ioc) == 0) {
+        uint8_t c2[1536];
+        if (br_sslio_read_all(&ioc, c2, sizeof(c2)) == 0) {
+          m->handshake_ok = 1;
+          uint8_t sink[4096];
+          uint8_t prefix[2048];
+          size_t prefix_len = 0;
+          for (;;) {
+            int r = br_sslio_read(&ioc, sink, sizeof(sink));
+            if (r <= 0) {
+              break;
+            }
+            if (prefix_len < sizeof(prefix)) {
+              size_t take = (size_t)r;
+              if (take > sizeof(prefix) - prefix_len) {
+                take = sizeof(prefix) - prefix_len;
+              }
+              memcpy(prefix + prefix_len, sink, take);
+              prefix_len += take;
+            }
+            m->total_received += (size_t)r;
+          }
+          for (size_t i = 0; i + 8 <= prefix_len; i++) {
+            if (memcmp(prefix + i, "rtmps://", 8) == 0) {
+              m->saw_rtmps_tcurl = 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+    close(c);
+  }
+  return NULL;
+}
+
+static void test_rtmps_loopback(void) {
+  int sfd = socket(AF_INET, SOCK_STREAM, 0);
+  assert(sfd >= 0);
+  int one = 1;
+  setsockopt(sfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  assert(inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) == 1);
+  addr.sin_port = 0;
+  assert(bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+  assert(listen(sfd, 2) == 0);
+  socklen_t alen = sizeof(addr);
+  assert(getsockname(sfd, (struct sockaddr *)&addr, &alen) == 0);
+  uint16_t port = ntohs(addr.sin_port);
+
+  mock_rtmps_t mock = {
+      .listen_fd = sfd,
+      .total_received = 0,
+      .handshake_ok = 0,
+      .saw_rtmps_tcurl = 0,
+      .expected_conns = 2,
+  };
+  pthread_t th;
+  assert(pthread_create(&th, NULL, mock_rtmps_server, &mock) == 0);
+
+  char url[128];
+  snprintf(url, sizeof(url), "rtmps://localhost:%u/rtmp/FB-12345-test", (unsigned)port);
+
+  /* Untrusted self-signed cert must be rejected when using default root CAs. */
+  ps4_rtmp_t bad_ctx;
+  assert(ps4_rtmp_connect(&bad_ctx, url, 1280, 720, 60, 48000, 2) != 0);
+
+  br_x509_trust_anchor ta;
+  memset(&ta, 0, sizeof(ta));
+  ta.dn.data = (unsigned char *)TEST_TLS_DN;
+  ta.dn.len = sizeof(TEST_TLS_DN);
+  ta.flags = BR_X509_TA_CA;
+  ta.pkey.key_type = BR_KEYTYPE_EC;
+  ta.pkey.key.ec.curve = BR_EC_secp256r1;
+  ta.pkey.key.ec.q = (unsigned char *)TEST_TLS_EC_PUB;
+  ta.pkey.key.ec.qlen = sizeof(TEST_TLS_EC_PUB);
+
+  ps4_rtmp_t ctx;
+  assert(ps4_rtmp_connect_with_trust(&ctx, url, 1280, 720, 60, 48000, 2, &ta, 1) == 0);
+
+  uint8_t big_frame[6000];
+  uint8_t hdr[] = {
+      0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x20, 0xac,
+      0x00, 0x00, 0x00, 0x01, 0x68, 0xee, 0x3c, 0x80,
+      0x00, 0x00, 0x00, 0x01, 0x65,
+  };
+  memcpy(big_frame, hdr, sizeof(hdr));
+  memset(big_frame + sizeof(hdr), 0xaa, sizeof(big_frame) - sizeof(hdr));
+  assert(ps4_rtmp_send_h264_annexb(&ctx, big_frame, sizeof(big_frame), 0) == 0);
+
+  uint8_t aac[64];
+  memset(aac, 0x55, sizeof(aac));
+  assert(ps4_rtmp_send_aac(&ctx, aac, sizeof(aac), 21) == 0);
+
+  ps4_rtmp_close(&ctx);
+  pthread_join(th, NULL);
+  close(sfd);
+
+  assert(mock.handshake_ok == 1);
+  assert(mock.saw_rtmps_tcurl == 1);
+  assert(mock.total_received > 6200);
+}
+
 static void test_rtmp_bridge_standby_and_av(void) {
   char status_buf[512];
   ps4_rtmp_bridge_set_standby(1);
@@ -241,8 +487,8 @@ static void test_rtmp_bridge_standby_and_av(void) {
   assert(strstr(status_buf, "\"live_host\":\"127.0.0.1\"") != NULL);
   assert(strstr(status_buf, "\"live_service\":\"Custom RTMP\"") != NULL);
 
-  /* Saving a different destination while live must not alter the active broadcast label. */
-  assert(ps4_rtmp_bridge_set_config("rtmp://a.rtmp.youtube.com/live2/next_key") == 0);
+  /* Saving a Facebook RTMPS destination must succeed without altering the active broadcast label. */
+  assert(ps4_rtmp_bridge_set_config("rtmps://live-api-s.facebook.com:443/rtmp/FB-12345-0-test") == 0);
   ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf));
   assert(strstr(status_buf, "\"live_host\":\"127.0.0.1\"") != NULL);
   assert(strstr(status_buf, "\"live_service\":\"Custom RTMP\"") != NULL);
@@ -325,6 +571,7 @@ int run_rtmp_tests(void) {
   test_url_parse();
   test_amf0_and_flv();
   test_rtmp_loopback();
+  test_rtmps_loopback();
   test_rtmp_bridge_standby_and_av();
   test_startup_notifications();
   return 0;

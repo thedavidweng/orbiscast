@@ -182,8 +182,8 @@ static struct {
   int fps;
   int audio_rate;
   int audio_channels;
-  char url[512];
-  char saved_url[512];
+  char url[PS4_RTMP_MAX_URL];
+  char saved_url[PS4_RTMP_MAX_URL];
   int config_loaded;
   rtmp_slot_t ring[RTMP_RING_SLOTS];
   size_t head;
@@ -224,7 +224,7 @@ static void load_saved_config_locked(void) {
   if (!f) {
     return;
   }
-  char line[512];
+  char line[PS4_RTMP_MAX_URL];
   if (fgets(line, sizeof(line), f)) {
     size_t n = strlen(line);
     while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) {
@@ -332,7 +332,7 @@ static int sleep_interruptible_ms(int ms) {
 
 static void *rtmp_worker_main(void *arg) {
   (void)arg;
-  char url[512];
+  char url[PS4_RTMP_MAX_URL];
   int width, height, fps, audio_rate, audio_channels;
   pthread_mutex_lock(&bridge.lock);
   memcpy(url, bridge.url, sizeof(url));
@@ -495,7 +495,7 @@ static void *rtmp_worker_main(void *arg) {
 }
 
 int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int audio_rate, int audio_channels) {
-  char target[512];
+  char target[PS4_RTMP_MAX_URL];
   if (url && url[0] != '\0') {
     ps4_rtmp_url_t parsed;
     if (ps4_rtmp_parse_url(url, &parsed) != 0) {
@@ -679,6 +679,9 @@ static const char *infer_live_service(const char *host) {
   }
   if (strstr(host, "youtube.com")) {
     return "YouTube";
+  }
+  if (strstr(host, "facebook.com")) {
+    return "Facebook Live";
   }
   if (strstr(host, "bilivideo.com") || strstr(host, "bilibili.com")) {
     return "Bilibili";

@@ -7,16 +7,19 @@
 #include <stdint.h>
 
 #define PS4_RTMP_CHUNK_SIZE 4096
+#define PS4_RTMP_MAX_URL 1024
 
 typedef struct {
+  int use_tls;
   char host[256];
   uint16_t port;
   char app[128];
-  char stream_key[256];
+  char stream_key[512];
 } ps4_rtmp_url_t;
 
 typedef struct {
   int fd;
+  void *tls;
   int connected;
   int width;
   int height;
@@ -38,6 +41,16 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
                      int fps,
                      int audio_rate,
                      int audio_channels);
+
+int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
+                                const char *rtmp_url,
+                                int width,
+                                int height,
+                                int fps,
+                                int audio_rate,
+                                int audio_channels,
+                                const void *trust_anchors,
+                                size_t trust_anchor_count);
 
 int ps4_rtmp_send_h264_annexb(ps4_rtmp_t *ctx,
                               const uint8_t *data,

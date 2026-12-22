@@ -53,6 +53,7 @@ static void test_json_validate_object(void)
 int main(void)
 {
     assert(ps4_stream_target_supported("rtmp://<ingest-host>/live/<STREAM_KEY>"));
+    assert(ps4_stream_target_supported("rtmps://live-api-s.facebook.com:443/rtmp/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("http://<PS4_IP>:8080/stream"));
     assert(ps4_stream_target_supported("https://<ingest-host>/live"));
     assert(!ps4_stream_target_supported("file:///tmp/stream"));

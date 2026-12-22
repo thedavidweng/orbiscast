@@ -2,6 +2,7 @@
 
 #include "rtmp_client.h"
 #include "amf0.h"
+#include "rtmp_tls.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -15,7 +16,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-static int send_all(int fd, const uint8_t *buf, size_t len) {
+static int send_all_raw(int fd, const uint8_t *buf, size_t len) {
   size_t off = 0;
   while (off < len) {
     ssize_t n = send(fd, buf + off, len - off, 0);
@@ -30,7 +31,7 @@ static int send_all(int fd, const uint8_t *buf, size_t len) {
   return 0;
 }
 
-static int recv_all(int fd, uint8_t *buf, size_t len) {
+static int recv_all_raw(int fd, uint8_t *buf, size_t len) {
   size_t off = 0;
   while (off < len) {
     ssize_t n = recv(fd, buf + off, len - off, 0);
@@ -45,12 +46,45 @@ static int recv_all(int fd, uint8_t *buf, size_t len) {
   return 0;
 }
 
+static int rtmp_write_all(ps4_rtmp_t *ctx, const uint8_t *buf, size_t len) {
+  if (ctx->tls) {
+    return ps4_tls_write_all((ps4_tls_t *)ctx->tls, buf, len);
+  }
+  return send_all_raw(ctx->fd, buf, len);
+}
+
+static int rtmp_flush(ps4_rtmp_t *ctx) {
+  if (ctx->tls) {
+    return ps4_tls_flush((ps4_tls_t *)ctx->tls);
+  }
+  return 0;
+}
+
+static int rtmp_recv_all(ps4_rtmp_t *ctx, uint8_t *buf, size_t len) {
+  if (ctx->tls) {
+    return ps4_tls_recv_all((ps4_tls_t *)ctx->tls, buf, len);
+  }
+  return recv_all_raw(ctx->fd, buf, len);
+}
+
 int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
-  if (!url || !out || strncmp(url, "rtmp://", 7) != 0) {
+  if (!url || !out) {
     return -1;
   }
+  int use_tls = 0;
+  const char *p = NULL;
+  if (strncmp(url, "rtmp://", 7) == 0) {
+    p = url + 7;
+  } else if (strncmp(url, "rtmps://", 8) == 0) {
+    use_tls = 1;
+    p = url + 8;
+  } else {
+    return -1;
+  }
+
   memset(out, 0, sizeof(*out));
-  const char *p = url + 7;
+  out->use_tls = use_tls;
+
   const char *slash1 = strchr(p, '/');
   if (!slash1 || slash1 == p) {
     return -1;
@@ -65,6 +99,9 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
   out->host[host_len] = '\0';
 
   if (colon) {
+    if (colon + 1 >= slash1) {
+      return -1;
+    }
     for (const char *digit = colon + 1; digit < slash1; digit++) {
       if (*digit < '0' || *digit > '9') {
         return -1;
@@ -76,7 +113,7 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
     }
     out->port = (uint16_t)port;
   } else {
-    out->port = 1935;
+    out->port = use_tls ? 443 : 1935;
   }
 
   const char *app_start = slash1 + 1;
@@ -100,7 +137,7 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
   return 0;
 }
 
-static int rtmp_send_chunked(int fd,
+static int rtmp_send_chunked(ps4_rtmp_t *ctx,
                              uint8_t csid,
                              uint8_t msg_type,
                              uint32_t msg_stream_id,
@@ -134,33 +171,33 @@ static int rtmp_send_chunked(int fd,
 
   size_t off = 0;
   size_t chunk = len > PS4_RTMP_CHUNK_SIZE ? PS4_RTMP_CHUNK_SIZE : len;
-  if (send_all(fd, hdr, hdr_len) != 0) {
+  if (rtmp_write_all(ctx, hdr, hdr_len) != 0) {
     return -1;
   }
-  if (chunk > 0 && send_all(fd, payload, chunk) != 0) {
+  if (chunk > 0 && rtmp_write_all(ctx, payload, chunk) != 0) {
     return -1;
   }
   off += chunk;
 
   while (off < len) {
     uint8_t cont = (uint8_t)(0xc0 | (csid & 0x3f));
-    if (send_all(fd, &cont, 1) != 0) {
+    if (rtmp_write_all(ctx, &cont, 1) != 0) {
       return -1;
     }
-    if (ts_ms >= 0xffffff && send_all(fd, hdr + 12, 4) != 0) {
+    if (ts_ms >= 0xffffff && rtmp_write_all(ctx, hdr + 12, 4) != 0) {
       return -1;
     }
     size_t rem = len - off;
     size_t n = rem > PS4_RTMP_CHUNK_SIZE ? PS4_RTMP_CHUNK_SIZE : rem;
-    if (send_all(fd, payload + off, n) != 0) {
+    if (rtmp_write_all(ctx, payload + off, n) != 0) {
       return -1;
     }
     off += n;
   }
-  return 0;
+  return rtmp_flush(ctx);
 }
 
-static int rtmp_handshake(int fd) {
+static int rtmp_handshake(ps4_rtmp_t *ctx) {
   uint8_t c0c1[1 + 1536];
   uint8_t s0s1s2[1 + 1536 + 1536];
   memset(c0c1, 0, sizeof(c0c1));
@@ -168,16 +205,16 @@ static int rtmp_handshake(int fd) {
   for (size_t i = 9; i < sizeof(c0c1); i++) {
     c0c1[i] = (uint8_t)((i * 73 + 19) & 0xff);
   }
-  if (send_all(fd, c0c1, sizeof(c0c1)) != 0) {
+  if (rtmp_write_all(ctx, c0c1, sizeof(c0c1)) != 0 || rtmp_flush(ctx) != 0) {
     return -1;
   }
-  if (recv_all(fd, s0s1s2, sizeof(s0s1s2)) != 0) {
+  if (rtmp_recv_all(ctx, s0s1s2, sizeof(s0s1s2)) != 0) {
     return -1;
   }
   if (s0s1s2[0] != 0x03) {
     return -1;
   }
-  if (send_all(fd, s0s1s2 + 1, 1536) != 0) {
+  if (rtmp_write_all(ctx, s0s1s2 + 1, 1536) != 0 || rtmp_flush(ctx) != 0) {
     return -1;
   }
   return 0;
@@ -213,23 +250,29 @@ static int tcp_connect_host(const char *host, uint16_t port) {
   return fd;
 }
 
-static void drain_server_responses(int fd) {
+static void drain_server_responses(ps4_rtmp_t *ctx) {
+  if (ctx->tls) {
+    ps4_tls_drain((ps4_tls_t *)ctx->tls, 150);
+    return;
+  }
   uint8_t tmp[512];
   struct timeval short_tv = {.tv_sec = 0, .tv_usec = 150000};
-  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &short_tv, sizeof(short_tv));
-  while (recv(fd, tmp, sizeof(tmp), 0) > 0) {
+  setsockopt(ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &short_tv, sizeof(short_tv));
+  while (recv(ctx->fd, tmp, sizeof(tmp), 0) > 0) {
   }
   struct timeval normal_tv = {.tv_sec = 5, .tv_usec = 0};
-  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &normal_tv, sizeof(normal_tv));
+  setsockopt(ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &normal_tv, sizeof(normal_tv));
 }
 
-int ps4_rtmp_connect(ps4_rtmp_t *ctx,
-                     const char *rtmp_url,
-                     int width,
-                     int height,
-                     int fps,
-                     int audio_rate,
-                     int audio_channels) {
+int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
+                                const char *rtmp_url,
+                                int width,
+                                int height,
+                                int fps,
+                                int audio_rate,
+                                int audio_channels,
+                                const void *trust_anchors,
+                                size_t trust_anchor_count) {
   memset(ctx, 0, sizeof(*ctx));
   ctx->fd = -1;
   ctx->width = width;
@@ -255,7 +298,14 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
     ps4_rtmp_close(ctx);
     return -1;
   }
-  if (rtmp_handshake(ctx->fd) != 0) {
+  if (parsed.use_tls) {
+    ctx->tls = ps4_tls_connect(ctx->fd, parsed.host, trust_anchors, trust_anchor_count);
+    if (!ctx->tls) {
+      ps4_rtmp_close(ctx);
+      return -1;
+    }
+  }
+  if (rtmp_handshake(ctx) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
@@ -266,15 +316,21 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
       (PS4_RTMP_CHUNK_SIZE >> 8) & 0xff,
       PS4_RTMP_CHUNK_SIZE & 0xff,
   };
-  if (rtmp_send_chunked(ctx->fd, 2, 1, 0, 0, chunk_sz, 4) != 0) {
+  if (rtmp_send_chunked(ctx, 2, 1, 0, 0, chunk_sz, 4) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
 
-  uint8_t cmd[1024];
+  uint8_t cmd[1536];
   ps4_amf0_buf_t a;
   char tc_url[512];
-  snprintf(tc_url, sizeof(tc_url), "rtmp://%s:%u/%s", parsed.host, (unsigned)parsed.port, parsed.app);
+  snprintf(tc_url,
+           sizeof(tc_url),
+           "%s://%s:%u/%s",
+           parsed.use_tls ? "rtmps" : "rtmp",
+           parsed.host,
+           (unsigned)parsed.port,
+           parsed.app);
 
   ps4_amf0_init(&a, cmd, sizeof(cmd));
   ps4_amf0_put_string(&a, "connect");
@@ -289,18 +345,18 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
   ps4_amf0_put_prop_key(&a, "tcUrl");
   ps4_amf0_put_string(&a, tc_url);
   ps4_amf0_put_object_end(&a);
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 3, 20, 0, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 3, 20, 0, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
-  drain_server_responses(ctx->fd);
+  drain_server_responses(ctx);
 
   ps4_amf0_init(&a, cmd, sizeof(cmd));
   ps4_amf0_put_string(&a, "releaseStream");
   ps4_amf0_put_number(&a, 2.0);
   ps4_amf0_put_null(&a);
   ps4_amf0_put_string(&a, parsed.stream_key);
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 3, 20, 0, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 3, 20, 0, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
@@ -310,7 +366,7 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
   ps4_amf0_put_number(&a, 3.0);
   ps4_amf0_put_null(&a);
   ps4_amf0_put_string(&a, parsed.stream_key);
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 3, 20, 0, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 3, 20, 0, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
@@ -319,11 +375,11 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
   ps4_amf0_put_string(&a, "createStream");
   ps4_amf0_put_number(&a, 4.0);
   ps4_amf0_put_null(&a);
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 3, 20, 0, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 3, 20, 0, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
-  drain_server_responses(ctx->fd);
+  drain_server_responses(ctx);
 
   ps4_amf0_init(&a, cmd, sizeof(cmd));
   ps4_amf0_put_string(&a, "publish");
@@ -331,11 +387,11 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
   ps4_amf0_put_null(&a);
   ps4_amf0_put_string(&a, parsed.stream_key);
   ps4_amf0_put_string(&a, "live");
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 8, 20, 1, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 8, 20, 1, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
-  drain_server_responses(ctx->fd);
+  drain_server_responses(ctx);
 
   ps4_amf0_init(&a, cmd, sizeof(cmd));
   ps4_amf0_put_string(&a, "@setDataFrame");
@@ -358,13 +414,31 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
     ps4_amf0_put_bool(&a, audio_channels >= 2);
   }
   ps4_amf0_put_object_end(&a);
-  if (a.overflow || rtmp_send_chunked(ctx->fd, 4, 18, 1, 0, a.buf, a.len) != 0) {
+  if (a.overflow || rtmp_send_chunked(ctx, 4, 18, 1, 0, a.buf, a.len) != 0) {
     ps4_rtmp_close(ctx);
     return -1;
   }
 
   ctx->connected = 1;
   return 0;
+}
+
+int ps4_rtmp_connect(ps4_rtmp_t *ctx,
+                     const char *rtmp_url,
+                     int width,
+                     int height,
+                     int fps,
+                     int audio_rate,
+                     int audio_channels) {
+  return ps4_rtmp_connect_with_trust(ctx,
+                                     rtmp_url,
+                                     width,
+                                     height,
+                                     fps,
+                                     audio_rate,
+                                     audio_channels,
+                                     NULL,
+                                     0);
 }
 
 int ps4_rtmp_send_h264_annexb(ps4_rtmp_t *ctx,
@@ -380,7 +454,7 @@ int ps4_rtmp_send_h264_annexb(ps4_rtmp_t *ctx,
     uint8_t seq[600];
     size_t seq_len = ps4_flv_build_avc_seq_header(&ctx->h264, seq, sizeof(seq));
     if (seq_len > 0) {
-      if (rtmp_send_chunked(ctx->fd, 6, 9, 1, ts_ms, seq, seq_len) != 0) {
+      if (rtmp_send_chunked(ctx, 6, 9, 1, ts_ms, seq, seq_len) != 0) {
         return -1;
       }
       ctx->h264.config_dirty = 0;
@@ -389,7 +463,7 @@ int ps4_rtmp_send_h264_annexb(ps4_rtmp_t *ctx,
   if (flv_len == 0) {
     return 0;
   }
-  return rtmp_send_chunked(ctx->fd, 6, 9, 1, ts_ms, ctx->scratch, flv_len);
+  return rtmp_send_chunked(ctx, 6, 9, 1, ts_ms, ctx->scratch, flv_len);
 }
 
 int ps4_rtmp_send_aac(ps4_rtmp_t *ctx,
@@ -402,7 +476,7 @@ int ps4_rtmp_send_aac(ps4_rtmp_t *ctx,
   if (!ctx->audio_header_sent) {
     uint8_t seq[4];
     size_t seq_len = ps4_flv_build_aac_seq_header(ctx->audio_rate, ctx->audio_channels, seq, sizeof(seq));
-    if (seq_len == 0 || rtmp_send_chunked(ctx->fd, 5, 8, 1, ts_ms, seq, seq_len) != 0) {
+    if (seq_len == 0 || rtmp_send_chunked(ctx, 5, 8, 1, ts_ms, seq, seq_len) != 0) {
       return -1;
     }
     ctx->audio_header_sent = 1;
@@ -411,12 +485,16 @@ int ps4_rtmp_send_aac(ps4_rtmp_t *ctx,
   if (flv_len == 0) {
     return -1;
   }
-  return rtmp_send_chunked(ctx->fd, 5, 8, 1, ts_ms, ctx->scratch, flv_len);
+  return rtmp_send_chunked(ctx, 5, 8, 1, ts_ms, ctx->scratch, flv_len);
 }
 
 void ps4_rtmp_close(ps4_rtmp_t *ctx) {
   if (!ctx) {
     return;
+  }
+  if (ctx->tls) {
+    ps4_tls_close((ps4_tls_t *)ctx->tls);
+    ctx->tls = NULL;
   }
   if (ctx->fd >= 0) {
     close(ctx->fd);

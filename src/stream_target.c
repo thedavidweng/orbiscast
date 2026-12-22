@@ -9,6 +9,7 @@ int ps4_stream_target_supported(const char *url)
     }
 
     return strncmp(url, "rtmp://", 7) == 0 ||
+           strncmp(url, "rtmps://", 8) == 0 ||
            strncmp(url, "http://", 7) == 0 ||
            strncmp(url, "https://", 8) == 0;
 }

@@ -13,3 +13,5 @@ OrbisCast incorporates or builds upon the following open-source projects:
 - GoldHEN Plugins SDK (https://github.com/GoldHEN/GoldHEN_Plugins_SDK) — MIT
 - stb_truetype (https://github.com/nothings/stb) — Public Domain / MIT
 - Inter typeface (https://rsms.me/inter/) — SIL Open Font License 1.1
+- BearSSL (https://bearssl.org/) — MIT
+- Mozilla CA certificate trust anchors (via https://curl.se/ca/cacert.pem) — MPL-2.0
