@@ -617,6 +617,25 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     st->height = (int)json_get_u64(buf, "height", 720);
     st->fps = (int)json_get_u64(buf, "fps", 60);
     st->profile_changing = json_get_bool(buf, "profile_changing", 0);
+    st->bitrate_kbps = (int)json_get_u64(buf, "bitrate_kbps", 4500);
+    st->bitrate_max_kbps = (int)json_get_u64(buf, "bitrate_max_kbps", 15000);
+    st->bitrate_changing = json_get_bool(buf, "bitrate_changing", 0);
+    st->res_count = 0;
+    const char *rp = strstr(buf, "\"resolutions\":[");
+    if (rp) {
+      rp += 15;
+      while (*rp && *rp != ']' && st->res_count < 4) {
+        while (*rp == ' ' || *rp == ',') rp++;
+        if (*rp >= '0' && *rp <= '9') {
+          char *end = NULL;
+          unsigned long v = strtoul(rp, &end, 10);
+          if (v > 0) st->resolutions[st->res_count++] = (int)v;
+          rp = end ? end : rp + 1;
+        } else {
+          break;
+        }
+      }
+    }
   }
   if (http_request(port, "GET", "/oc/settings", buf, sizeof(buf)) == 0) {
     json_get_str(buf, "dest", st->dest, sizeof(st->dest));
@@ -1220,11 +1239,22 @@ int main(void) {
               toast_until = now + 4500;
               poller.wake_now = 1;
             } else if (cur->action_id == ACT_SWITCH_RES) {
-              int next_h = (st.height == 1080) ? 720 : 1080;
+              int next_h = oc_next_resolution(&st);
               char path[64];
               snprintf(path, sizeof(path), "/capture/profile?height=%d", next_h);
               int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
               snprintf(toast, sizeof(toast), rc == 0 ? "Switching to %dp\xe2\x80\xa6" : "Couldn't change resolution.", next_h);
+              toast_until = now + 4500;
+              poller.wake_now = 1;
+            } else if (cur->action_id == ACT_SWITCH_BITRATE) {
+              int next_b = oc_next_bitrate_preset(st.bitrate_kbps, st.bitrate_max_kbps);
+              char path[64];
+              snprintf(path, sizeof(path), "/capture/bitrate?kbps=%d", next_b);
+              int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
+              if (rc == 0)
+                snprintf(toast, sizeof(toast), "Switching bitrate to %.1f Mbps\xe2\x80\xa6", (double)next_b / 1000.0);
+              else
+                snprintf(toast, sizeof(toast), "Couldn't change bitrate.");
               toast_until = now + 4500;
               poller.wake_now = 1;
             } else if (cur->action_id == ACT_SIGNIN_TWITCH || cur->action_id == ACT_SIGNIN_YOUTUBE) {

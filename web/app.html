@@ -246,6 +246,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected.';
+    if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
     if(j && j.error === 'active') return 'Already live.';
     return 'Couldn\'t start the broadcast. Check your network and stream key.';
   }
@@ -292,12 +293,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   function items(){
-    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording;
+    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording || s.standby;
+    var lockText = s.standby ? 'Locked while Remote Play is connected' : 'Locked while ' + (s.active ? 'live' : 'recording');
+    var resList = cfg.resolutions || [];
+    var brList = cfg.bitrate_presets || [];
     var total = (s.frames_sent || 0) + (s.frames_dropped || 0);
     var liveDest = s.live_service || s.live_host || settings.dest || 'your server';
     return [
       [ {l: s.active ? 'End broadcast' : 'Go live', s: s.active ? (live ? 'Live on ' + liveDest + ' for ' + clock(s.uptime_s) : 'Connecting…') : s.standby ? 'Paused while Remote Play is connected' : s.configured ? 'Streams to ' + (settings.dest || 'your RTMP server') : 'Choose a destination first', off: !s.active && (!s.configured || s.standby), run:function(){ return (s.active ? post('/rtmp/stop') : post('/rtmp/start')).then(function(j){ if(!s.active && !j.ok) note(startError(j)); }); }},
-        {l:'Health', s: live ? (s.kbps / 1000).toFixed(1) + ' Mbps upload · ' + (s.frames_dropped || 0) + ' dropped frames' + (total ? ' (' + (100 * s.frames_dropped / total).toFixed(2) + '%)' : '') : (cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) + ' capture ready' : 'Waiting for capture')},
+        {l:'Bitrate', s: locked ? lockText : cfg.bitrate_changing ? 'Applying new bitrate…' : 'Lower for slower upload speeds', v: cfg.bitrate_kbps ? (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps' : '—', off: locked || !brList.length || !!cfg.bitrate_changing, run:function(){ var i = brList.indexOf(cfg.bitrate_kbps), n = brList[((i < 0 ? 0 : i) + 1) % brList.length]; return fetch('/capture/bitrate?kbps=' + n, {method:'POST'}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ note(j.message || 'Couldn\'t change bitrate.'); return; } return getJSON('/config.json').then(function(c){ cfg = c; if(c.bitrate_error) note('Couldn\'t switch bitrate. Staying at ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.'); else if(c.bitrate_changing) note('Switching bitrate to ' + (n / 1000).toFixed(1) + ' Mbps…'); else note('Bitrate set to ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.'); }); }); }); }},
+        {l:'Resolution', s: locked ? lockText : resList.length <= 1 ? ((cfg.height || 720) + 'p' + Math.round(cfg.fps || 60) + ' hardware capture') : 'Select to switch', v: cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) : '—', off: locked || resList.length <= 1 || !!cfg.profile_changing, run:function(){ var n = resList[(resList.indexOf(cfg.height) + 1) % resList.length]; return fetch('/capture/profile?height=' + n, {method:'POST'}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ note(j.message || 'Couldn\'t change resolution.'); return; } return getJSON('/config.json').then(function(c){ cfg = c; if(c.profile_error) note('Couldn\'t switch to ' + n + 'p. Staying at ' + c.height + 'p.'); else if(c.profile_changing) note('Switching to ' + (c.requested_height || n) + 'p…'); else note('Resolution set to ' + c.height + 'p.'); }); }); }); }},
+        {l:'Health', s: live ? (s.kbps / 1000).toFixed(1) + ' Mbps upload · ' + (s.frames_dropped || 0) + ' dropped frames' + (total ? ' (' + (100 * s.frames_dropped / total).toFixed(2) + '%)' : '') : (cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) + (cfg.bitrate_kbps ? ' · ' + (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps' : '') + ' ready' : 'Waiting for capture')},
         {l:'Reconnect automatically', s:'Retries when the network drops', v: s.reconnects ? s.reconnects + ' so far' : 'On'} ],
       [ signInItem('Twitch'), signInItem('YouTube'), keyItem('Facebook Live'), keyItem('Restream'), keyItem('Bilibili'),
         {l:'Custom RTMP', s:'Enter a full rtmp:// or rtmps:// address with the key', v: settings.dest === 'Custom RTMP' ? 'Selected' : '', input:'text', placeholder:'rtmps://server/app/key',
@@ -308,7 +314,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
              {l:'Clip last 30 s', s: live ? 'Saves a clip on Twitch' : 'Available while live', off:!live, run:function(){ return helix('POST', 'clips?broadcaster_id=' + tw.id).then(function(c){ note(c && c.data ? 'Clip saved on Twitch.' : 'Couldn\'t create a clip.'); }); }} ]
          : [ {l:'Sign in with Twitch', s:'Edit the title and category and save clips', run:function(){ startSignIn('Twitch'); return Promise.resolve(); }} ],
       [ {l:'Record on console', s: rec.recording ? 'Recording · ' + clock(rec.recording_seconds) : 'Saves MP4 files on the console', v: rec.recording ? 'On' : 'Off', run:function(){ var stopping = !!rec.recording; return post(stopping ? '/record/stop' : '/record/start').then(function(){ if(stopping) return refreshRecordings(); }); }},
-        {l:'Resolution', s: locked ? 'Locked while ' + (s.active ? 'live' : 'recording') : 'Select to switch', v: cfg.height ? cfg.height + 'p' : '—', off: locked || !(cfg.resolutions || []).length, run:function(){ var l = cfg.resolutions, n = l[(l.indexOf(cfg.height) + 1) % l.length]; return fetch('/capture/profile?height=' + n, {method:'POST'}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ note(j.message || 'Couldn\'t change resolution.'); return; } return getJSON('/config.json').then(function(c){ cfg = c; if(c.profile_error) note('Couldn\'t switch to ' + n + 'p. Staying at ' + c.height + 'p.'); else if(c.profile_changing) note('Switching to ' + (c.requested_height || n) + 'p…'); else note('Resolution set to ' + c.height + 'p.'); }); }); }); }},
         {l:'Recordings', s: recordings.length ? recordings.length + ' on console · ' + (recordings.reduce(function(a, r){ return a + r.bytes; }, 0) / 1073741824).toFixed(1) + ' GB' : 'None yet', v:'Manage in Web Studio'} ],
       [ {l:'Quick menu', s:'Hold L1 + R1 + Touchpad in a game'}, {l:'Go live or end', s:'Hold L1 + R1 + L3 in a game'} ],
       [ {l:'Web Studio', s:'Open ' + (studioUrl() || ('http://<PS4 IP>:' + studioPort())) + ' on a phone or laptop on the same network'}, {l:'PS4 IP address', s: s.lan_ip ? 'Detected on your local network' : 'Settings › Network › View Connection Status', v: s.lan_ip || ''}, {l:'Game audio', s: status.audio_sent ? 'Connected' : 'Starts with the first game you open', v:''} ]
@@ -387,14 +392,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   function refresh(){
-    var wasRec = !!rec.recording, wasChanging = !!cfg.profile_changing;
+    var wasRec = !!rec.recording, wasProfile = !!cfg.profile_changing, wasBitrate = !!cfg.bitrate_changing;
     return Promise.all([getJSON('/rtmp/status'), getJSON('/status.json').catch(function(){ return {}; })]).then(function(r){
       status = r[0]; rec = r[1];
       if(wasRec && !rec.recording) refreshRecordings();
-      if(wasChanging){
+      if(wasProfile || wasBitrate){
         getJSON('/config.json').then(function(c){
           cfg = c;
-          if(!c.profile_changing) note(c.profile_error ? 'Couldn\'t switch resolution. Staying at ' + c.height + 'p.' : 'Resolution set to ' + c.height + 'p.');
+          if(wasProfile && !c.profile_changing) note(c.profile_error ? 'Couldn\'t switch resolution. Staying at ' + c.height + 'p.' : 'Resolution set to ' + c.height + 'p.');
+          if(wasBitrate && !c.bitrate_changing) note(c.bitrate_error ? 'Couldn\'t switch bitrate. Staying at ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.' : 'Bitrate set to ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.');
           draw();
         }).catch(function(){});
       }

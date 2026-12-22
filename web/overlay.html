@@ -101,6 +101,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected.';
+    if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
     if(j && j.error === 'active') return 'Already live.';
     return 'Couldn\'t start the broadcast. Check your network and stream key.';
   }
@@ -134,8 +135,30 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     });
   }
 
+  function switchBitrate(dir){
+    var list = cfg.bitrate_presets || [];
+    if(!list.length) return Promise.resolve();
+    var i = list.indexOf(cfg.bitrate_kbps);
+    if(i < 0) i = 0;
+    var next = list[(i + (dir || 1) + list.length) % list.length];
+    return fetch('/capture/bitrate?kbps=' + next, {method:'POST'}).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok){ note(j.message || 'Couldn\'t change bitrate.'); return; }
+        return getJSON('/config.json').then(function(c){
+          cfg = c;
+          if(c.bitrate_error) note('Couldn\'t switch bitrate. Staying at ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.');
+          else if(c.bitrate_changing) note('Switching bitrate to ' + (next / 1000).toFixed(1) + ' Mbps…');
+          else note('Bitrate set to ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.');
+        });
+      });
+    });
+  }
+
   function listItems(){
-    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording;
+    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording || s.standby;
+    var lockText = s.standby ? 'Locked while Remote Play is connected' : 'Locked while ' + (s.active ? 'live' : 'recording');
+    var resList = cfg.resolutions || [];
+    var brList = cfg.bitrate_presets || [];
     var liveDest = s.live_service || s.live_host || settings.dest || 'your server';
     var destText = settings.dest ? settings.dest + (tw ? ' · @' + settings.twitch.login : settings.youtube ? ' · ' + settings.youtube.name : '') : 'Not set';
     var out = [
@@ -159,11 +182,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     }
     out.push({
       l:'Resolution',
-      s: locked ? 'Locked while ' + (s.active ? 'live' : 'recording') : 'Use Left/Right or Select to switch',
-      v: cfg.height ? cfg.height + 'p' : '—',
-      arrows: !locked && (cfg.resolutions || []).length > 1,
-      off: locked || !(cfg.resolutions || []).length,
+      s: locked ? lockText : resList.length <= 1 ? ((cfg.height || 720) + 'p' + Math.round(cfg.fps || 60) + ' hardware capture') : 'Use Left/Right or Select to switch',
+      v: cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) : '—',
+      arrows: !locked && resList.length > 1,
+      off: locked || resList.length <= 1 || !!cfg.profile_changing,
       run: function(dir){ return switchResolution(dir || 1); }
+    });
+    out.push({
+      l:'Bitrate',
+      s: locked ? lockText : cfg.bitrate_changing ? 'Applying new bitrate…' : 'Use Left/Right or Select to switch',
+      v: cfg.bitrate_kbps ? (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps' : '—',
+      arrows: !locked && brList.length > 1,
+      off: locked || brList.length <= 1 || !!cfg.bitrate_changing,
+      run: function(dir){ return switchBitrate(dir || 1); }
     });
     out.push({
       l:'Record on console',
@@ -266,13 +297,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   function refresh(){
-    var wasChanging = !!cfg.profile_changing;
+    var wasProfile = !!cfg.profile_changing, wasBitrate = !!cfg.bitrate_changing;
     return Promise.all([getJSON('/rtmp/status'), getJSON('/status.json').catch(function(){ return {}; })]).then(function(r){
       status = r[0]; rec = r[1];
-      if(wasChanging){
+      if(wasProfile || wasBitrate){
         getJSON('/config.json').then(function(c){
           cfg = c;
-          if(!c.profile_changing) note(c.profile_error ? 'Couldn\'t switch resolution. Staying at ' + c.height + 'p.' : 'Resolution set to ' + c.height + 'p.');
+          if(wasProfile && !c.profile_changing) note(c.profile_error ? 'Couldn\'t switch resolution. Staying at ' + c.height + 'p.' : 'Resolution set to ' + c.height + 'p.');
+          if(wasBitrate && !c.bitrate_changing) note(c.bitrate_error ? 'Couldn\'t switch bitrate. Staying at ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.' : 'Bitrate set to ' + (c.bitrate_kbps / 1000).toFixed(1) + ' Mbps.');
           draw();
         }).catch(function(){});
       }

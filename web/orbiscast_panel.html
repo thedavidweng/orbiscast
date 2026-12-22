@@ -122,6 +122,18 @@ body>main{display:none!important}
         <div class="stat"><span>Dropped frames</span><b id="oc-dropped">—</b></div>
         <div class="stat" id="oc-audio-stat"><span>Game audio</span><b id="oc-audio">—</b></div>
       </div>
+      <div class="card stack" id="oc-quality">
+        <div class="row"><h3>Stream quality</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
+        <div class="row" style="flex-wrap:wrap">
+          <label class="field" style="flex:1;min-width:140px">Resolution
+            <select id="oc-res"></select>
+          </label>
+          <label class="field" style="flex:1;min-width:180px">Bitrate
+            <select id="oc-bitrate"></select>
+          </label>
+        </div>
+        <div class="small muted" id="oc-quality-hint">Applies before you go live. Lower the bitrate on slower uploads.</div>
+      </div>
       <div class="card stack">
         <div class="row" style="flex-wrap:wrap"><h3>Record on console</h3><span class="grow"></span><span id="oc-slot-record"></span><button class="btn" id="oc-clip" hidden>Clip last 30 s</button></div>
         <div id="oc-slot-recinfo"></div>
@@ -204,7 +216,65 @@ body>main{display:none!important}
     Facebook:{href:'https://www.facebook.com/live/producer', text:'Get your stream key in Facebook Live Producer'},
     Restream:{href:'https://restream.io/settings/streaming-setup', text:'Get your stream key in Restream'}
   };
-  let settings = {}, status = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false;
+  let settings = {}, status = {}, cfg = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false, recActive = false;
+  const BITRATE_LABELS = {1000:'Very low', 1500:'Low', 2500:'Standard', 3500:'Medium', 4500:'High', 6000:'Best', 8000:'Ultra', 10000:'Max'};
+  const DEFAULT_PRESETS = [1000, 1500, 2500, 3500, 4500, 6000, 8000, 10000];
+  function bitrateLabel(kbps){
+    const tier = BITRATE_LABELS[kbps];
+    const mbps = (kbps / 1000).toFixed(1) + ' Mbps';
+    return tier ? tier + ' (' + mbps + ')' : mbps;
+  }
+  function renderQuality(){
+    const resEl = $('oc-res'), brEl = $('oc-bitrate'), noteEl = $('oc-quality-note');
+    if(!resEl || !brEl) return;
+    const locked = !!(status.active || recActive || status.standby);
+    const resList = (cfg.resolutions && cfg.resolutions.length) ? cfg.resolutions : (cfg.height ? [cfg.height] : [720]);
+    if(resEl.dataset.sig !== resList.join(',')){
+      resEl.innerHTML = '';
+      resList.forEach(h => {
+        const o = document.createElement('option');
+        o.value = String(h);
+        o.textContent = h + 'p' + Math.round(cfg.fps || 60);
+        resEl.appendChild(o);
+      });
+      resEl.dataset.sig = resList.join(',');
+    }
+    if(cfg.height) resEl.value = String(cfg.height);
+    resEl.disabled = locked || resList.length <= 1 || !!cfg.profile_changing;
+
+    const brList = (cfg.bitrate_presets && cfg.bitrate_presets.length) ? cfg.bitrate_presets.slice() : DEFAULT_PRESETS.slice();
+    if(cfg.bitrate_kbps && brList.indexOf(cfg.bitrate_kbps) < 0){ brList.push(cfg.bitrate_kbps); brList.sort((a,b) => a - b); }
+    const brSig = brList.join(',');
+    if(brEl.dataset.sig !== brSig){
+      brEl.innerHTML = '';
+      brList.forEach(b => {
+        const o = document.createElement('option');
+        o.value = String(b);
+        o.textContent = bitrateLabel(b);
+        brEl.appendChild(o);
+      });
+      brEl.dataset.sig = brSig;
+    }
+    if(cfg.bitrate_kbps) brEl.value = String(cfg.bitrate_kbps);
+    brEl.disabled = locked || !!cfg.bitrate_changing;
+
+    if(cfg.profile_changing || cfg.bitrate_changing) noteEl.textContent = 'Applying…';
+    else if(status.standby) noteEl.textContent = 'Locked during Remote Play';
+    else if(locked) noteEl.textContent = status.active ? 'Locked while live' : 'Locked while recording';
+    else noteEl.textContent = '';
+
+    const consoleEl = $('oc-console');
+    if(consoleEl && cfg.height){
+      const br = cfg.bitrate_kbps ? ' · ' + (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps' : '';
+      consoleEl.textContent = (cfg.platform || 'Console') + ' · ' + cfg.height + 'p' + Math.round(cfg.fps || 60) + br + ' · Hardware H.264';
+    }
+  }
+  async function loadConfig(){
+    try{
+      const r = await fetch('/config.json', {cache:'no-store'});
+      if(r.ok){ cfg = await r.json(); renderQuality(); }
+    }catch(e){}
+  }
 
   function toast(text){
     const t = $('oc-toast'); t.textContent = text; t.hidden = false;
@@ -223,6 +293,7 @@ body>main{display:none!important}
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected. Disconnect Remote Play, then try again.';
     if(j && j.error === 'active') return 'Broadcast is already running.';
+    if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
     return 'Couldn\'t start the broadcast. Check your network and stream key, then try again.';
   }
   async function loadSettings(){ const r = await fetch('/oc/settings', {cache:'no-store'}); settings = r.ok ? await r.json() : {}; }
@@ -285,14 +356,44 @@ body>main{display:none!important}
     const help = KEY_HELP[pick];
     $('oc-key-help').hidden = !help;
     if(help){ $('oc-key-help').href = help.href; $('oc-key-help').textContent = help.text; }
+    renderQuality();
   }
 
   async function refresh(){
-    try{ const r = await fetch('/rtmp/status', {cache:'no-store'}); status = await r.json(); render(); }
-    catch(e){ $('oc-pill').textContent = 'Console offline'; }
+    try{
+      const r = await fetch('/rtmp/status', {cache:'no-store'});
+      status = await r.json();
+    }catch(e){ $('oc-pill').textContent = 'Console offline'; }
+    try{
+      const sr = await fetch('/status.json', {cache:'no-store'});
+      if(sr.ok){ const sj = await sr.json(); recActive = !!sj.recording; }
+    }catch(e){}
+    if(cfg.profile_changing || cfg.bitrate_changing){ await loadConfig(); }
+    render();
     const msg = $('message').textContent, lat = $('latency').textContent;
     $('oc-latency').textContent = lat && msg.indexOf('Live from') === 0 ? 'Preview delay ' + lat.replace(/^\D*/, '') : msg;
   }
+
+  $('oc-res').onchange = async () => {
+    const h = $('oc-res').value;
+    try{
+      const r = await fetch('/capture/profile?height=' + encodeURIComponent(h), {method:'POST'});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok){ toast(j.message || 'Couldn\'t change resolution.'); renderQuality(); return; }
+      await loadConfig();
+      toast(cfg.profile_error ? 'Couldn\'t switch to ' + h + 'p. Staying at ' + cfg.height + 'p.' : cfg.profile_changing ? 'Switching to ' + h + 'p…' : 'Resolution set to ' + cfg.height + 'p.');
+    }catch(e){ toast('Couldn\'t change resolution.'); renderQuality(); }
+  };
+  $('oc-bitrate').onchange = async () => {
+    const b = $('oc-bitrate').value;
+    try{
+      const r = await fetch('/capture/bitrate?kbps=' + encodeURIComponent(b), {method:'POST'});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok){ toast(j.message || 'Couldn\'t change bitrate.'); renderQuality(); return; }
+      await loadConfig();
+      toast(cfg.bitrate_error ? 'Couldn\'t switch bitrate. Staying at ' + (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps.' : cfg.bitrate_changing ? 'Switching bitrate to ' + (Number(b) / 1000).toFixed(1) + ' Mbps…' : 'Bitrate set to ' + (cfg.bitrate_kbps / 1000).toFixed(1) + ' Mbps.');
+    }catch(e){ toast('Couldn\'t change bitrate.'); renderQuality(); }
+  };
 
   $('oc-cta').onclick = async () => {
     const cta = $('oc-cta'); cta.disabled = true;
@@ -440,7 +541,7 @@ body>main{display:none!important}
 
   async function init(){
     adopt();
-    fetch('/config.json', {cache:'no-store'}).then(r => r.json()).then(c => { $('oc-console').textContent = (c.platform || 'Console') + ' · ' + c.height + 'p' + Math.round(c.fps || 60) + ' · Hardware H.264'; }).catch(() => {});
+    await loadConfig();
     await loadSettings().catch(() => {});
     await refresh();
     syncTwitch();

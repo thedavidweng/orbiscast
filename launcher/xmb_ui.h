@@ -29,6 +29,11 @@ typedef struct {
   int height;
   int fps;
   int profile_changing;
+  int resolutions[4];
+  int res_count;
+  int bitrate_kbps;
+  int bitrate_max_kbps;
+  int bitrate_changing;
   int rec_count;
   uint64_t rec_bytes;
 } oc_state_t;
@@ -46,6 +51,7 @@ enum {
   ACT_TOGGLE_LIVE = 1,
   ACT_TOGGLE_REC = 2,
   ACT_SWITCH_RES = 3,
+  ACT_SWITCH_BITRATE = 13,
   ACT_SIGNIN_TWITCH = 4,
   ACT_SIGNIN_YOUTUBE = 5,
   ACT_SIGNOUT = 6,
@@ -63,6 +69,43 @@ enum {
 static const char *const k_oc_cats[OC_CAT_COUNT] = {
     "Broadcast", "Destination", "Stream info", "Capture", "Controls", "About"
 };
+
+static const int k_oc_bitrate_presets[] = {1000, 1500, 2500, 3500, 4500, 6000, 8000, 10000};
+static const int k_oc_bitrate_preset_count = (int)(sizeof(k_oc_bitrate_presets) / sizeof(k_oc_bitrate_presets[0]));
+
+static inline const char *oc_bitrate_tier(int kbps) {
+  switch (kbps) {
+    case 1000: return "Very low";
+    case 1500: return "Low";
+    case 2500: return "Standard";
+    case 3500: return "Medium";
+    case 4500: return "High";
+    case 6000: return "Best";
+    case 8000: return "Ultra";
+    case 10000: return "Max";
+    default: return "Custom";
+  }
+}
+
+static inline int oc_next_resolution(const oc_state_t *st) {
+  if (st->res_count <= 1) return st->height > 0 ? st->height : 720;
+  for (int i = 0; i < st->res_count; i++) {
+    if (st->resolutions[i] == st->height) {
+      return st->resolutions[(i + 1) % st->res_count];
+    }
+  }
+  return st->resolutions[0];
+}
+
+static inline int oc_next_bitrate_preset(int current, int max_kbps) {
+  if (max_kbps <= 0) max_kbps = 15000;
+  for (int i = 0; i < k_oc_bitrate_preset_count; i++) {
+    if (k_oc_bitrate_presets[i] > current && k_oc_bitrate_presets[i] <= max_kbps) {
+      return k_oc_bitrate_presets[i];
+    }
+  }
+  return k_oc_bitrate_presets[0];
+}
 
 static inline void oc_format_clock(uint64_t s, char *out, size_t cap) {
   snprintf(out, cap, "%llu:%02llu:%02llu",
@@ -100,6 +143,42 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_TOGGLE_LIVE;
     n++;
 
+    int locked = st->active || st->recording || st->standby;
+    snprintf(rows[n].title, sizeof(rows[n].title), "Bitrate");
+    if (st->standby)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
+    else if (locked)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
+    else if (st->bitrate_changing)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Applying new bitrate\xe2\x80\xa6");
+    else
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Lower for slower upload speeds");
+    if (st->bitrate_kbps > 0)
+      snprintf(rows[n].val, sizeof(rows[n].val), "%s \xc2\xb7 %.1f Mbps",
+               oc_bitrate_tier(st->bitrate_kbps), (double)st->bitrate_kbps / 1000.0);
+    else
+      snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
+    rows[n].disabled = locked || st->bitrate_changing;
+    rows[n].action_id = ACT_SWITCH_BITRATE;
+    n++;
+
+    snprintf(rows[n].title, sizeof(rows[n].title), "Resolution");
+    if (st->standby)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
+    else if (locked)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
+    else if (st->res_count <= 1)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp%d hardware capture", st->height > 0 ? st->height : 720, st->fps ? st->fps : 60);
+    else
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Select to switch");
+    if (st->height > 0)
+      snprintf(rows[n].val, sizeof(rows[n].val), "%dp%d", st->height, st->fps ? st->fps : 60);
+    else
+      snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
+    rows[n].disabled = locked || st->res_count <= 1 || st->profile_changing;
+    rows[n].action_id = ACT_SWITCH_RES;
+    n++;
+
     snprintf(rows[n].title, sizeof(rows[n].title), "Health");
     if (st->connected) {
       uint64_t total = st->frames_sent + st->frames_dropped;
@@ -112,7 +191,11 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
                  (double)st->kbps / 1000.0, (unsigned long long)st->frames_dropped);
       }
     } else if (st->height > 0) {
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp%d capture ready", st->height, st->fps ? st->fps : 60);
+      if (st->bitrate_kbps > 0)
+        snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp%d \xc2\xb7 %.1f Mbps ready",
+                 st->height, st->fps ? st->fps : 60, (double)st->bitrate_kbps / 1000.0);
+      else
+        snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp%d capture ready", st->height, st->fps ? st->fps : 60);
     } else {
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Waiting for capture");
     }
@@ -245,20 +328,6 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     snprintf(rows[n].val, sizeof(rows[n].val), "%s", st->recording ? "On" : "Off");
     rows[n].disabled = 0;
     rows[n].action_id = ACT_TOGGLE_REC;
-    n++;
-
-    int locked = st->active || st->recording;
-    snprintf(rows[n].title, sizeof(rows[n].title), "Resolution");
-    if (locked)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
-    else
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Select to switch");
-    if (st->height > 0)
-      snprintf(rows[n].val, sizeof(rows[n].val), "%dp", st->height);
-    else
-      snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
-    rows[n].disabled = locked;
-    rows[n].action_id = ACT_SWITCH_RES;
     n++;
 
     snprintf(rows[n].title, sizeof(rows[n].title), "Recordings");
