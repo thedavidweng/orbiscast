@@ -29,8 +29,11 @@ typedef struct {
   int height;
   int fps;
   int profile_changing;
-  int resolutions[4];
+  int resolutions[6];
   int res_count;
+  int fps_options[2];
+  int fps_count;
+  int fps_changing;
   int bitrate_kbps;
   int bitrate_max_kbps;
   int bitrate_changing;
@@ -52,6 +55,7 @@ enum {
   ACT_TOGGLE_REC = 2,
   ACT_SWITCH_RES = 3,
   ACT_SWITCH_BITRATE = 13,
+  ACT_SWITCH_FPS = 14,
   ACT_SIGNIN_TWITCH = 4,
   ACT_SIGNIN_YOUTUBE = 5,
   ACT_SIGNOUT = 6,
@@ -95,6 +99,16 @@ static inline int oc_next_resolution(const oc_state_t *st) {
     }
   }
   return st->resolutions[0];
+}
+
+static inline int oc_next_fps(const oc_state_t *st) {
+  if (st->fps_count <= 1) return st->fps > 0 ? st->fps : 60;
+  for (int i = 0; i < st->fps_count; i++) {
+    if (st->fps_options[i] == st->fps) {
+      return st->fps_options[(i + 1) % st->fps_count];
+    }
+  }
+  return st->fps_options[0];
 }
 
 static inline int oc_next_bitrate_preset(int current, int max_kbps) {
@@ -144,6 +158,43 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     n++;
 
     int locked = st->active || st->recording || st->standby;
+    int busy_q = st->bitrate_changing || st->profile_changing || st->fps_changing;
+    snprintf(rows[n].title, sizeof(rows[n].title), "Resolution");
+    if (st->standby)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
+    else if (locked)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
+    else if (st->profile_changing)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Applying new resolution\xe2\x80\xa6");
+    else if (st->res_count <= 1)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp hardware capture", st->height > 0 ? st->height : 720);
+    else
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Select to switch (360p\xe2\x80\x93%dp)",
+               st->resolutions[st->res_count - 1]);
+    if (st->height > 0)
+      snprintf(rows[n].val, sizeof(rows[n].val), "%dp", st->height);
+    else
+      snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
+    rows[n].disabled = locked || st->res_count <= 1 || busy_q;
+    rows[n].action_id = ACT_SWITCH_RES;
+    n++;
+
+    snprintf(rows[n].title, sizeof(rows[n].title), "Frame rate");
+    if (st->standby)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
+    else if (locked)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
+    else if (st->fps_changing)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Applying new frame rate\xe2\x80\xa6");
+    else if (st->fps_count <= 1)
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "%d fps hardware capture", st->fps ? st->fps : 60);
+    else
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "30 fps uses less upload bandwidth");
+    snprintf(rows[n].val, sizeof(rows[n].val), "%d fps", st->fps ? st->fps : 60);
+    rows[n].disabled = locked || st->fps_count <= 1 || busy_q;
+    rows[n].action_id = ACT_SWITCH_FPS;
+    n++;
+
     snprintf(rows[n].title, sizeof(rows[n].title), "Bitrate");
     if (st->standby)
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
@@ -158,25 +209,8 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
                oc_bitrate_tier(st->bitrate_kbps), (double)st->bitrate_kbps / 1000.0);
     else
       snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
-    rows[n].disabled = locked || st->bitrate_changing;
+    rows[n].disabled = locked || busy_q;
     rows[n].action_id = ACT_SWITCH_BITRATE;
-    n++;
-
-    snprintf(rows[n].title, sizeof(rows[n].title), "Resolution");
-    if (st->standby)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
-    else if (locked)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
-    else if (st->res_count <= 1)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp%d hardware capture", st->height > 0 ? st->height : 720, st->fps ? st->fps : 60);
-    else
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Select to switch");
-    if (st->height > 0)
-      snprintf(rows[n].val, sizeof(rows[n].val), "%dp%d", st->height, st->fps ? st->fps : 60);
-    else
-      snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
-    rows[n].disabled = locked || st->res_count <= 1 || st->profile_changing;
-    rows[n].action_id = ACT_SWITCH_RES;
     n++;
 
     snprintf(rows[n].title, sizeof(rows[n].title), "Health");

@@ -125,14 +125,17 @@ body>main{display:none!important}
       <div class="card stack" id="oc-quality">
         <div class="row"><h3>Stream quality</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
         <div class="row" style="flex-wrap:wrap">
-          <label class="field" style="flex:1;min-width:140px">Resolution
+          <label class="field" style="flex:1;min-width:120px">Resolution
             <select id="oc-res"></select>
           </label>
-          <label class="field" style="flex:1;min-width:180px">Bitrate
+          <label class="field" style="flex:1;min-width:110px">Frame rate
+            <select id="oc-fps"></select>
+          </label>
+          <label class="field" style="flex:1;min-width:160px">Bitrate
             <select id="oc-bitrate"></select>
           </label>
         </div>
-        <div class="small muted" id="oc-quality-hint">Applies before you go live. Lower the bitrate on slower uploads.</div>
+        <div class="small muted" id="oc-quality-hint">Applies before you go live. Lower resolution, frame rate, or bitrate on slower uploads.</div>
       </div>
       <div class="card stack">
         <div class="row" style="flex-wrap:wrap"><h3>Record on console</h3><span class="grow"></span><span id="oc-slot-record"></span><button class="btn" id="oc-clip" hidden>Clip last 30 s</button></div>
@@ -225,22 +228,37 @@ body>main{display:none!important}
     return tier ? tier + ' (' + mbps + ')' : mbps;
   }
   function renderQuality(){
-    const resEl = $('oc-res'), brEl = $('oc-bitrate'), noteEl = $('oc-quality-note');
-    if(!resEl || !brEl) return;
+    const resEl = $('oc-res'), fpsEl = $('oc-fps'), brEl = $('oc-bitrate'), noteEl = $('oc-quality-note');
+    if(!resEl || !fpsEl || !brEl) return;
     const locked = !!(status.active || recActive || status.standby);
+    const changing = !!(cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing);
     const resList = (cfg.resolutions && cfg.resolutions.length) ? cfg.resolutions : (cfg.height ? [cfg.height] : [720]);
     if(resEl.dataset.sig !== resList.join(',')){
       resEl.innerHTML = '';
       resList.forEach(h => {
         const o = document.createElement('option');
         o.value = String(h);
-        o.textContent = h + 'p' + Math.round(cfg.fps || 60);
+        o.textContent = h + 'p';
         resEl.appendChild(o);
       });
       resEl.dataset.sig = resList.join(',');
     }
     if(cfg.height) resEl.value = String(cfg.height);
-    resEl.disabled = locked || resList.length <= 1 || !!cfg.profile_changing;
+    resEl.disabled = locked || resList.length <= 1 || changing;
+
+    const fpsList = (cfg.fps_options && cfg.fps_options.length) ? cfg.fps_options : [Math.round(cfg.fps || 60)];
+    if(fpsEl.dataset.sig !== fpsList.join(',')){
+      fpsEl.innerHTML = '';
+      fpsList.forEach(f => {
+        const o = document.createElement('option');
+        o.value = String(f);
+        o.textContent = f + ' fps';
+        fpsEl.appendChild(o);
+      });
+      fpsEl.dataset.sig = fpsList.join(',');
+    }
+    if(cfg.fps) fpsEl.value = String(Math.round(cfg.fps));
+    fpsEl.disabled = locked || fpsList.length <= 1 || changing;
 
     const brList = (cfg.bitrate_presets && cfg.bitrate_presets.length) ? cfg.bitrate_presets.slice() : DEFAULT_PRESETS.slice();
     if(cfg.bitrate_kbps && brList.indexOf(cfg.bitrate_kbps) < 0){ brList.push(cfg.bitrate_kbps); brList.sort((a,b) => a - b); }
@@ -256,9 +274,9 @@ body>main{display:none!important}
       brEl.dataset.sig = brSig;
     }
     if(cfg.bitrate_kbps) brEl.value = String(cfg.bitrate_kbps);
-    brEl.disabled = locked || !!cfg.bitrate_changing;
+    brEl.disabled = locked || changing;
 
-    if(cfg.profile_changing || cfg.bitrate_changing) noteEl.textContent = 'Applying…';
+    if(changing) noteEl.textContent = 'Applying…';
     else if(status.standby) noteEl.textContent = 'Locked during Remote Play';
     else if(locked) noteEl.textContent = status.active ? 'Locked while live' : 'Locked while recording';
     else noteEl.textContent = '';
@@ -368,7 +386,7 @@ body>main{display:none!important}
       const sr = await fetch('/status.json', {cache:'no-store'});
       if(sr.ok){ const sj = await sr.json(); recActive = !!sj.recording; }
     }catch(e){}
-    if(cfg.profile_changing || cfg.bitrate_changing){ await loadConfig(); }
+    if(cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing){ await loadConfig(); }
     render();
     const msg = $('message').textContent, lat = $('latency').textContent;
     $('oc-latency').textContent = lat && msg.indexOf('Live from') === 0 ? 'Preview delay ' + lat.replace(/^\D*/, '') : msg;
@@ -383,6 +401,16 @@ body>main{display:none!important}
       await loadConfig();
       toast(cfg.profile_error ? 'Couldn\'t switch to ' + h + 'p. Staying at ' + cfg.height + 'p.' : cfg.profile_changing ? 'Switching to ' + h + 'p…' : 'Resolution set to ' + cfg.height + 'p.');
     }catch(e){ toast('Couldn\'t change resolution.'); renderQuality(); }
+  };
+  $('oc-fps').onchange = async () => {
+    const f = $('oc-fps').value;
+    try{
+      const r = await fetch('/capture/fps?fps=' + encodeURIComponent(f), {method:'POST'});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok){ toast(j.message || 'Couldn\'t change frame rate.'); renderQuality(); return; }
+      await loadConfig();
+      toast(cfg.fps_error ? 'Couldn\'t switch to ' + f + ' fps. Staying at ' + Math.round(cfg.fps || 60) + ' fps.' : cfg.fps_changing ? 'Switching to ' + f + ' fps…' : 'Frame rate set to ' + Math.round(cfg.fps || 60) + ' fps.');
+    }catch(e){ toast('Couldn\'t change frame rate.'); renderQuality(); }
   };
   $('oc-bitrate').onchange = async () => {
     const b = $('oc-bitrate').value;

@@ -617,6 +617,7 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     st->height = (int)json_get_u64(buf, "height", 720);
     st->fps = (int)json_get_u64(buf, "fps", 60);
     st->profile_changing = json_get_bool(buf, "profile_changing", 0);
+    st->fps_changing = json_get_bool(buf, "fps_changing", 0);
     st->bitrate_kbps = (int)json_get_u64(buf, "bitrate_kbps", 4500);
     st->bitrate_max_kbps = (int)json_get_u64(buf, "bitrate_max_kbps", 15000);
     st->bitrate_changing = json_get_bool(buf, "bitrate_changing", 0);
@@ -624,13 +625,29 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     const char *rp = strstr(buf, "\"resolutions\":[");
     if (rp) {
       rp += 15;
-      while (*rp && *rp != ']' && st->res_count < 4) {
+      while (*rp && *rp != ']' && st->res_count < 6) {
         while (*rp == ' ' || *rp == ',') rp++;
         if (*rp >= '0' && *rp <= '9') {
           char *end = NULL;
           unsigned long v = strtoul(rp, &end, 10);
           if (v > 0) st->resolutions[st->res_count++] = (int)v;
           rp = end ? end : rp + 1;
+        } else {
+          break;
+        }
+      }
+    }
+    st->fps_count = 0;
+    const char *fp = strstr(buf, "\"fps_options\":[");
+    if (fp) {
+      fp += 15;
+      while (*fp && *fp != ']' && st->fps_count < 2) {
+        while (*fp == ' ' || *fp == ',') fp++;
+        if (*fp >= '0' && *fp <= '9') {
+          char *end = NULL;
+          unsigned long v = strtoul(fp, &end, 10);
+          if (v > 0) st->fps_options[st->fps_count++] = (int)v;
+          fp = end ? end : fp + 1;
         } else {
           break;
         }
@@ -1244,6 +1261,14 @@ int main(void) {
               snprintf(path, sizeof(path), "/capture/profile?height=%d", next_h);
               int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
               snprintf(toast, sizeof(toast), rc == 0 ? "Switching to %dp\xe2\x80\xa6" : "Couldn't change resolution.", next_h);
+              toast_until = now + 4500;
+              poller.wake_now = 1;
+            } else if (cur->action_id == ACT_SWITCH_FPS) {
+              int next_f = oc_next_fps(&st);
+              char path[64];
+              snprintf(path, sizeof(path), "/capture/fps?fps=%d", next_f);
+              int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
+              snprintf(toast, sizeof(toast), rc == 0 ? "Switching to %d fps\xe2\x80\xa6" : "Couldn't change frame rate.", next_f);
               toast_until = now + 4500;
               poller.wake_now = 1;
             } else if (cur->action_id == ACT_SWITCH_BITRATE) {

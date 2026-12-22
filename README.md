@@ -28,7 +28,7 @@ PS5 support is experimental.
 
 **Under the hood**
 
-- Hardware H.264 video capture (`libSceAvcap` 720p60 on PS4; `Avcap2` 720p–2160p on PS5) with selectable bitrate presets (1.0–10.0 Mbps, defaulting to 4.5 Mbps on PS4 and 6.0 Mbps on PS5) persisted in `/data/orbiscast/capture.cfg`.
+- Hardware H.264 video capture (`libSceAvcap` 360p/540p/720p on base/Slim PS4, plus 1080p on PS4 Pro via `sceKernelHasNeoMode`, at 30 or 60 fps; `Avcap2` 720p–2160p on PS5) with selectable bitrate presets (1.0–10.0 Mbps, defaulting to 4.5 Mbps on PS4 and 6.0 Mbps on PS5) persisted in `/data/orbiscast/capture.cfg`.
 - 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
 - FLV over RTMP/RTMPS (TLS 1.2 via BearSSL) on its own thread with a 128-slot / 4 MiB A/V ring buffer, `onMetaData` bitrate reporting, and exponential-backoff reconnect.
 - Stream keys and the Twitch sign-in are stored on the console with mode `0600`. YouTube sign-in only reads the stream key and keeps no token.
@@ -94,6 +94,8 @@ The same controls are available over HTTP:
 
 ```sh
 curl -X POST --data-raw "rtmp://live.twitch.tv/app/<STREAM_KEY>" "http://<PS4_IP>:7520/rtmp/config"
+curl -X POST "http://<PS4_IP>:7520/capture/profile?height=540"
+curl -X POST "http://<PS4_IP>:7520/capture/fps?fps=30"
 curl -X POST "http://<PS4_IP>:7520/capture/bitrate?kbps=2500"
 curl -X POST "http://<PS4_IP>:7520/rtmp/start"
 curl "http://<PS4_IP>:7520/rtmp/status"
