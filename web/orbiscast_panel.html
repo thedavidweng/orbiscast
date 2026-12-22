@@ -35,8 +35,8 @@ body>main{display:none!important}
 #oc label.field{display:flex;flex-direction:column;gap:6px;color:var(--oc-muted);font-size:13px}
 #oc input[type=text],#oc input[type=password],#oc select{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text);font-size:14px;min-width:0}
 #oc input::placeholder{color:var(--oc-faint)}
-#oc .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-#oc .seg button{height:36px;padding:0;border-radius:9px;border:1px solid var(--oc-line2);background:transparent;color:var(--oc-soft);cursor:pointer;font-size:13px}
+#oc .seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#oc .seg button{height:36px;padding:0 4px;border-radius:9px;border:1px solid var(--oc-line2);background:transparent;color:var(--oc-soft);cursor:pointer;font-size:12.5px}
 #oc .seg button[aria-pressed=true]{background:var(--oc-text);border-color:var(--oc-text);color:var(--oc-bg);font-weight:600}
 #oc .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 #oc .stat{padding:14px 16px;border-radius:14px;background:var(--oc-card);border:1px solid var(--oc-line)}
@@ -142,6 +142,7 @@ body>main{display:none!important}
         <div class="seg" role="group" aria-label="Streaming service">
           <button type="button" data-dest="Twitch" aria-pressed="true">Twitch</button>
           <button type="button" data-dest="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" data-dest="Facebook" aria-pressed="false">Facebook</button>
           <button type="button" data-dest="Bilibili" aria-pressed="false">Bilibili</button>
           <button type="button" data-dest="Custom" aria-pressed="false">Custom</button>
         </div>
@@ -155,8 +156,9 @@ body>main{display:none!important}
           <a href="#" class="small" id="oc-use-key">Use a stream key instead</a>
         </div>
         <div class="stack" id="oc-key-form" hidden>
-          <label class="field" id="oc-server-field" hidden>RTMP server<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmp://example.com/live/"></label>
+          <label class="field" id="oc-server-field" hidden>RTMP / RTMPS server<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmps://example.com:443/live/"></label>
           <label class="field">Stream key<input type="password" id="oc-key" autocomplete="off" spellcheck="false" placeholder="Paste the stream key"></label>
+          <a href="https://www.facebook.com/live/producer" target="_blank" rel="noopener" class="small" id="oc-key-help" hidden>Get your stream key in Facebook Live Producer</a>
           <button class="btn primary" id="oc-save">Save on console</button>
           <div class="small muted">The key is saved on the console and never shown again.</div>
         </div>
@@ -196,7 +198,7 @@ body>main{display:none!important}
 (function(){
   const $ = id => document.getElementById(id);
   const root = $('oc');
-  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
+  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Facebook:'rtmps://live-api-s.facebook.com:443/rtmp/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
   let settings = {}, status = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false;
 
   function toast(text){
@@ -275,6 +277,7 @@ body>main{display:none!important}
     $('oc-login').textContent = 'Sign in with ' + pick;
     $('oc-key-form').hidden = oauth && !keyMode;
     $('oc-server-field').hidden = pick !== 'Custom';
+    $('oc-key-help').hidden = pick !== 'Facebook';
   }
 
   async function refresh(){
@@ -293,7 +296,12 @@ body>main{display:none!important}
 
   document.querySelectorAll('#oc .seg button').forEach(b => b.onclick = () => { pick = b.dataset.dest; keyMode = false; stopSignIn(); render(); });
   $('oc-use-key').onclick = e => { e.preventDefault(); keyMode = true; stopSignIn(); render(); };
-  $('oc-change').onclick = () => { editing = true; pick = settings.dest && PRESETS[settings.dest] !== undefined ? settings.dest : 'Twitch'; render(); };
+  $('oc-change').onclick = () => {
+    editing = true;
+    const mapped = settings.dest === 'Facebook Live' ? 'Facebook' : settings.dest === 'Custom RTMP' ? 'Custom' : settings.dest;
+    pick = mapped && PRESETS[mapped] !== undefined ? mapped : 'Twitch';
+    render();
+  };
   $('oc-title').addEventListener('input', () => { titleDirty = true; });
   $('oc-game').addEventListener('input', () => { gameDirty = true; });
 
@@ -316,10 +324,18 @@ body>main{display:none!important}
   $('oc-save').onclick = async () => {
     const key = $('oc-key').value.trim(), server = $('oc-server').value.trim();
     if(!key){ toast('Paste a stream key first.'); return; }
-    const url = pick === 'Custom' ? (/^rtmps?:\/\//.test(key) ? key : server.replace(/\/?$/, '/') + key) : PRESETS[pick] + key;
+    let url = '';
+    if(pick === 'Custom'){
+      if(/^rtmps?:\/\//.test(key)){ url = key; }
+      else if(!server){ toast('Enter the RTMP or RTMPS server URL first.'); return; }
+      else { url = server.replace(/\/+$/, '') + '/' + key.replace(/^\/+/, ''); }
+    } else {
+      url = /^rtmps?:\/\//.test(key) ? key : PRESETS[pick] + key.replace(/^\/+/, '');
+    }
     const j = await post('/rtmp/config', url);
-    if(!j.ok){ toast('That RTMP address isn\'t valid. Check the server and key.'); return; }
-    const next = Object.assign({}, settings, {dest: pick === 'Custom' ? 'Custom RTMP' : pick});
+    if(!j.ok){ toast('That stream address isn\'t valid. Check the server URL and key.'); return; }
+    const destLabel = pick === 'Custom' ? 'Custom RTMP' : pick === 'Facebook' ? 'Facebook Live' : pick;
+    const next = Object.assign({}, settings, {dest: destLabel});
     delete next.twitch; delete next.youtube;
     try{ await OrbisAuth.save(next); }
     catch(e){ toast(OrbisAuth.message(e)); return; }

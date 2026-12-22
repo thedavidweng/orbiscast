@@ -552,7 +552,7 @@ static void json_get_nested_str(const char *j, const char *obj_key, const char *
 static int oc_ime_prompt(int32_t user_id, const char *title_ascii, const char *ph_ascii,
                          int is_password, char *out, size_t out_cap, const uint32_t *ram_fb) {
   (void)sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
-  uint16_t title16[64], ph16[64], buf16[256];
+  uint16_t title16[64], ph16[64], buf16[512];
   memset(title16, 0, sizeof(title16));
   memset(ph16, 0, sizeof(ph16));
   memset(buf16, 0, sizeof(buf16));
@@ -565,7 +565,7 @@ static int oc_ime_prompt(int32_t user_id, const char *title_ascii, const char *p
   s.type = ORBIS_TYPE_BASIC_LATIN;
   s.enterLabel = ORBIS_BUTTON_LABEL_DEFAULT;
   s.option = is_password ? 0x00000002u /* PASSWORD */ : 0u;
-  s.maxTextLength = 250;
+  s.maxTextLength = 500;
   s.inputTextBuffer = (wchar_t *)buf16;
   s.posx = 1920.0f * 0.5f;
   s.posy = 1080.0f * 0.5f;
@@ -585,7 +585,7 @@ static int oc_ime_prompt(int32_t user_id, const char *title_ascii, const char *p
 
   if (res.endstatus != ORBIS_DIALOG_OK) return 0;
   size_t o = 0;
-  for (size_t i = 0; i < 255 && buf16[i] && o + 1 < out_cap; i++) {
+  for (size_t i = 0; i < 511 && buf16[i] && o + 1 < out_cap; i++) {
     if (buf16[i] < 0x80) out[o++] = (char)buf16[i];
   }
   out[o] = '\0';
@@ -1255,19 +1255,24 @@ int main(void) {
               snprintf(toast, sizeof(toast), "%s", ok ? "Signed out." : "Couldn't sign out.");
               toast_until = now + 4500;
               poller.wake_now = 1;
-            } else if (cur->action_id == ACT_KEY_BILIBILI || cur->action_id == ACT_KEY_CUSTOM ||
-                       cur->action_id == ACT_KEY_TWITCH || cur->action_id == ACT_KEY_YOUTUBE) {
-              char val[256] = "";
+            } else if (cur->action_id == ACT_KEY_FACEBOOK || cur->action_id == ACT_KEY_BILIBILI ||
+                       cur->action_id == ACT_KEY_CUSTOM || cur->action_id == ACT_KEY_TWITCH ||
+                       cur->action_id == ACT_KEY_YOUTUBE) {
+              char val[512] = "";
               const char *t = "Stream key";
               const char *ph = "Enter stream key";
               int is_pw = 1;
-              if (cur->action_id == ACT_KEY_BILIBILI) { t = "Bilibili stream key"; ph = "Bilibili stream key"; }
-              else if (cur->action_id == ACT_KEY_CUSTOM) { t = "Custom RTMP"; ph = "rtmp://server/app/key"; is_pw = 0; }
+              if (cur->action_id == ACT_KEY_FACEBOOK) { t = "Facebook Live stream key"; ph = "Facebook Live stream key"; }
+              else if (cur->action_id == ACT_KEY_BILIBILI) { t = "Bilibili stream key"; ph = "Bilibili stream key"; }
+              else if (cur->action_id == ACT_KEY_CUSTOM) { t = "Custom RTMP"; ph = "rtmps://server/app/key"; is_pw = 0; }
               else if (cur->action_id == ACT_KEY_TWITCH) { t = "Twitch stream key"; ph = "Twitch stream key"; }
               else { t = "YouTube stream key"; ph = "YouTube stream key"; }
               if (oc_ime_prompt(user_id, t, ph, is_pw, val, sizeof(val), ram_fb) == 1 && val[0]) {
-                char full[512];
-                if (cur->action_id == ACT_KEY_BILIBILI) {
+                char full[1024];
+                if (cur->action_id == ACT_KEY_FACEBOOK) {
+                  snprintf(full, sizeof(full), "rtmps://live-api-s.facebook.com:443/rtmp/%s", val);
+                  save_manual_dest((uint16_t)daemon_port, &poller, "Facebook Live", full, toast, sizeof(toast));
+                } else if (cur->action_id == ACT_KEY_BILIBILI) {
                   snprintf(full, sizeof(full), "rtmp://live-push.bilivideo.com/live-bvc/%s", val);
                   save_manual_dest((uint16_t)daemon_port, &poller, "Bilibili", full, toast, sizeof(toast));
                 } else if (cur->action_id == ACT_KEY_TWITCH) {

@@ -53,10 +53,11 @@ enum {
   ACT_KEY_CUSTOM = 8,
   ACT_KEY_TWITCH = 9,
   ACT_KEY_YOUTUBE = 10,
+  ACT_KEY_FACEBOOK = 11,
 };
 
 #define OC_CAT_COUNT 6
-#define OC_MAX_ROWS 8
+#define OC_MAX_ROWS 10
 
 static const char *const k_oc_cats[OC_CAT_COUNT] = {
     "Broadcast", "Destination", "Stream info", "Capture", "Controls", "About"
@@ -165,6 +166,15 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
       n++;
     }
 
+    int fb_sel = (no_acct && strcmp(st->dest, "Facebook Live") == 0);
+    snprintf(rows[n].title, sizeof(rows[n].title), "Facebook Live");
+    snprintf(rows[n].sub, sizeof(rows[n].sub),
+             fb_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Facebook Live stream key");
+    snprintf(rows[n].val, sizeof(rows[n].val), "%s", fb_sel ? "Selected" : "");
+    rows[n].disabled = 0;
+    rows[n].action_id = ACT_KEY_FACEBOOK;
+    n++;
+
     int bili_sel = (no_acct && strcmp(st->dest, "Bilibili") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Bilibili");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
@@ -176,7 +186,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
 
     int cust_sel = (no_acct && strcmp(st->dest, "Custom RTMP") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Custom RTMP");
-    snprintf(rows[n].sub, sizeof(rows[n].sub), "Enter a full rtmp:// address with the key");
+    snprintf(rows[n].sub, sizeof(rows[n].sub), "Enter a full rtmp:// or rtmps:// address with the key");
     snprintf(rows[n].val, sizeof(rows[n].val), "%s", cust_sel ? "Selected" : "");
     rows[n].disabled = 0;
     rows[n].action_id = ACT_KEY_CUSTOM;

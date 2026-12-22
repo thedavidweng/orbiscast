@@ -2,7 +2,7 @@
 
 <img src="assets/banner.png" alt="OrbisCast" width="100%" />
 
-**Stream from a jailbroken PS4 or PS5 straight to Twitch, YouTube, Bilibili or any RTMP server.**<br>
+**Stream from a jailbroken PS4 or PS5 straight to Twitch, YouTube, Facebook Live, Bilibili or any RTMP/RTMPS server.**<br>
 PS5 support is experimental.
 
 [![Release](https://img.shields.io/github/v/release/thedavidweng/orbiscast?style=flat-square&color=111214&labelColor=1F2023)](https://github.com/thedavidweng/orbiscast/releases)
@@ -30,7 +30,7 @@ PS5 support is experimental.
 
 - 1280×720 at 60 fps from the console's hardware encoder (`libSceAvcap`), no game-thread stalls.
 - 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
-- FLV over RTMP on its own non-blocking thread, with exponential-backoff reconnect.
+- FLV over RTMP/RTMPS (TLS 1.2 via BearSSL) on its own non-blocking thread, with exponential-backoff reconnect.
 - Stream keys and the Twitch sign-in are stored on the console with mode `0600`. YouTube sign-in only reads the stream key and keeps no token.
 - Native PS4 notifications for ready, startup errors, live, reconnecting, ended and Remote Play standby.
 
@@ -82,12 +82,12 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
 
 ---
 
-## Streaming to Twitch / YouTube / Custom RTMP
+## Streaming to Twitch / YouTube / Facebook Live / Custom RTMP
 
 Open `http://<PS4_IP>:7520/` on a phone or laptop, or use the app home on the TV:
 
-1. Pick **Twitch**, **YouTube**, **Bilibili** or **Custom**.
-2. For Twitch or YouTube, choose **Sign in**, then enter the code shown at `twitch.tv/activate` or `google.com/device` on any phone or computer. OrbisCast fetches the channel's stream key, the same one YouTube Studio shows. You can also paste a stream key, and for Bilibili and Custom RTMP that is the only way. The key is saved on the console in `/data/orbiscast/rtmp.cfg` with mode `0600`.
+1. Pick **Twitch**, **YouTube**, **Facebook**, **Bilibili** or **Custom**.
+2. For Twitch or YouTube, choose **Sign in**, then enter the code shown at `twitch.tv/activate` or `google.com/device` on any phone or computer. OrbisCast fetches the channel's stream key, the same one YouTube Studio shows. You can also paste a stream key, and for Facebook Live (from [Facebook Live Producer](https://www.facebook.com/live/producer)), Bilibili and Custom RTMP/RTMPS that is the only way. The key is saved on the console in `/data/orbiscast/rtmp.cfg` with mode `0600`.
 3. Press **Go live**.
 
 The same controls are available over HTTP:
