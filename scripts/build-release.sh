@@ -31,7 +31,7 @@ cp -R "$PBS_SRC/payload" "$TMP_STAGE/payload"
 cp -R "$PBS_SRC/tools" "$TMP_STAGE/tools"
 printf '%s\n' "$VERSION" > "$TMP_STAGE/VERSION"
 mkdir -p "$TMP_STAGE/payload/src/ps4_stream" "$TMP_STAGE/plugin" "$TMP_STAGE/launcher" "$TMP_STAGE/assets" "$TMP_STAGE/web" "$TMP_STAGE/third_party" "$TMP_STAGE/scripts"
-cp "$ROOT"/src/stream_target.h "$ROOT"/src/stream_target.c "$TMP_STAGE/payload/src/ps4_stream/"
+cp "$ROOT"/src/stream_target.h "$ROOT"/src/stream_target.c "$ROOT"/src/capture_quality.h "$ROOT"/src/capture_quality.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/rtmp/*.h "$ROOT"/src/rtmp/*.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/audio/*.h "$ROOT"/src/audio/*.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp -R "$ROOT/third_party/bearssl" "$TMP_STAGE/third_party/"
@@ -42,6 +42,7 @@ cp "$ROOT/launcher/main.c" "$ROOT/launcher/xmb_gfx.h" "$ROOT/launcher/xmb_ui.h" 
 cp "$ROOT/assets/icon0.png" "$ROOT/assets/pic1.png" "$ROOT/assets/fonts/inter-regular.ttf" "$ROOT/assets/fonts/inter-semibold.ttf" "$TMP_STAGE/assets/"
 
 python3 - "$TMP_STAGE/payload/src/common/http/server.c" \
+          "$TMP_STAGE/payload/src/common/http/server.h" \
           "$TMP_STAGE/payload/build.sh" \
           "$TMP_STAGE/payload/src/platform/ps4/system/kernel_write.c" \
           "$TMP_STAGE/payload/src/platform/ps4/system/layout.c" \
@@ -50,6 +51,7 @@ python3 - "$TMP_STAGE/payload/src/common/http/server.c" \
           "$TMP_STAGE/payload/web/h264.html" \
           "$ROOT/web/orbiscast_panel.html" \
           "$TMP_STAGE/payload/src/platform/ps4/main.c" \
+          "$TMP_STAGE/payload/src/platform/ps5/main.c" \
           "$ROOT/assets/brand/favicon.svg" \
           "$ROOT/web/overlay.html" \
           "$ROOT/web/app.html" \
@@ -62,7 +64,7 @@ import re
 import sys
 import urllib.parse
 
-srv_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:17]
+srv_path, srv_h_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, html_path, panel_path, main_path, main5_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:19]
 
 # 1. Inject OrbisCast RTMP panel into embedded Web UI
 html = open(html_path, "r", encoding="utf-8").read()
@@ -225,6 +227,7 @@ inc_anchor = '#include "common/http/recording_storage.h"'
 assert inc_anchor in srv
 url_dec_helper = """
 #include "ps4_stream/stream_target.h"
+#include "ps4_stream/capture_quality.h"
 #include "ps4_stream/rtmp_bridge.h"
 #include "ps4_stream/aac_udp.h"
 #include "ps4_stream/orbiscast_pages.h"
@@ -384,6 +387,164 @@ srv = srv.replace(
     1,
 )
 
+# 3a. Capture quality state and safe bitrate/profile switching.
+quality_state_anchor = "  int restart_request;\n  int profiles_enabled, profile_pending, profile_changing, profile_height, profile_error, profile_error_height;\n  unsigned profile_mask;"
+assert quality_state_anchor in srv
+srv = srv.replace(
+    quality_state_anchor,
+    quality_state_anchor + "\n  int bitrate_pending, bitrate_changing, bitrate_kbps, bitrate_target, bitrate_error, bitrate_max_kbps;",
+    1,
+)
+
+quality_helper_anchor = """void pbs_h264_profile_failed(void) {
+  pthread_mutex_lock(&live.lock);
+  live.profile_error = 1; live.profile_changing = live.profile_pending = 0;
+  live.profile_error_height = live.profile_height;
+  live.profile_height = live.height;
+  pthread_mutex_unlock(&live.lock);
+}"""
+assert quality_helper_anchor in srv
+quality_helpers = quality_helper_anchor + """
+int pbs_h264_take_bitrate_request(int *kbps) {
+  pthread_mutex_lock(&live.lock);
+  int requested = live.bitrate_pending;
+  if (requested) { *kbps = live.bitrate_target; live.bitrate_pending = 0; }
+  pthread_mutex_unlock(&live.lock);
+  return requested;
+}
+void pbs_h264_bitrate_failed(void) {
+  pthread_mutex_lock(&live.lock);
+  live.bitrate_error = 1; live.bitrate_changing = live.bitrate_pending = 0;
+  live.bitrate_target = live.bitrate_kbps;
+  pthread_mutex_unlock(&live.lock);
+}
+void pbs_h264_set_bitrate(int kbps, int max_kbps) {
+  pthread_mutex_lock(&live.lock);
+  if (max_kbps > 0) live.bitrate_max_kbps = max_kbps;
+  if (kbps > 0) {
+    live.bitrate_kbps = kbps;
+    if (!live.bitrate_changing) live.bitrate_target = kbps;
+  }
+  pthread_mutex_unlock(&live.lock);
+}
+int pbs_h264_get_bitrate(void) {
+  pthread_mutex_lock(&live.lock);
+  int result = live.bitrate_kbps;
+  pthread_mutex_unlock(&live.lock);
+  return result;
+}
+int pbs_h264_get_bitrate_max(void) {
+  pthread_mutex_lock(&live.lock);
+  int result = live.bitrate_max_kbps;
+  pthread_mutex_unlock(&live.lock);
+  return result;
+}"""
+srv = srv.replace(quality_helper_anchor, quality_helpers, 1)
+
+profile_busy_anchor = '  else if (live.rec || live.rec_pending) { code = 409; message = "Stop recording before changing resolution"; }\n  else if (live.profile_changing) { code = 409; message = "A resolution change is already in progress"; }'
+assert profile_busy_anchor in srv
+srv = srv.replace(
+    profile_busy_anchor,
+    '  else if (ps4_rtmp_bridge_is_standby()) { code = 409; message = "Disconnect Remote Play before changing resolution"; }\n  else if (live.rec || live.rec_pending || ps4_rtmp_bridge_is_active()) { code = 409; message = "Stop recording or broadcasting before changing resolution"; }\n  else if (live.profile_changing || live.bitrate_changing) { code = 409; message = "A capture quality change is already in progress"; }',
+    1,
+)
+
+keyframe_anchor = "static int keyframe(const unsigned char *p, size_t size) {"
+assert keyframe_anchor in srv
+bitrate_route_fn = r"""static void select_bitrate(int fd, const char *path) {
+  int kbps = 0;
+  const char *query = strchr(path, '?');
+  if (!query || ps4_capture_parse_query_int(query + 1, "kbps", &kbps)) {
+    profile_reply(fd, 400, "Invalid bitrate"); return;
+  }
+  int code = 200, changing = 0, accepted = 0;
+  const char *message = "";
+  pthread_mutex_lock(&live.lock);
+  if (!live.bitrate_max_kbps) { code = 501; message = "This capture backend does not support bitrate changes"; }
+  else if (!ps4_capture_bitrate_valid(kbps, live.bitrate_max_kbps)) { code = 400; message = "Unsupported bitrate"; }
+  else if (ps4_rtmp_bridge_is_standby()) { code = 409; message = "Disconnect Remote Play before changing bitrate"; }
+  else if (live.rec || live.rec_pending || ps4_rtmp_bridge_is_active()) { code = 409; message = "Stop recording or broadcasting before changing bitrate"; }
+  else if (live.bitrate_changing || live.profile_changing) { code = 409; message = "A capture quality change is already in progress"; }
+  else if (kbps == live.bitrate_kbps) { accepted = 1; }
+  else {
+    live.bitrate_target = kbps; live.bitrate_pending = live.bitrate_changing = 1;
+    live.bitrate_error = 0; live.restart_request = 1;
+    accepted = 1; changing = 1;
+  }
+  pthread_mutex_unlock(&live.lock);
+  if (!accepted) { profile_reply(fd, code, message); return; }
+  char body[128];
+  int n = snprintf(body, sizeof body, "{\"ok\":true,\"bitrate_kbps\":%d,\"bitrate_changing\":%s}",
+      kbps, changing ? "true" : "false");
+  if (n > 0 && (size_t)n < sizeof body) reply(fd, "application/json", body, (size_t)n);
+}
+
+"""
+srv = srv.replace(keyframe_anchor, bitrate_route_fn + keyframe_anchor, 1)
+
+config_array_anchor = "  char sps[257], pps[257], body[1536], audio[160], resolutions[64];"
+assert config_array_anchor in srv
+srv = srv.replace(
+    config_array_anchor,
+    "  char sps[257], pps[257], body[1536], audio[160], resolutions[64], bitrates[96];",
+    1,
+)
+config_preset_anchor = "  resolutions[used++]=']';resolutions[used]=0;"
+assert config_preset_anchor in srv
+srv = srv.replace(
+    config_preset_anchor,
+    config_preset_anchor + """
+  size_t bused=1;bitrates[0]='[';
+  size_t preset_count=0;
+  const int *presets=ps4_capture_bitrate_presets(&preset_count);
+  for (size_t i=0;i<preset_count;i++) if (!live.bitrate_max_kbps || presets[i] <= live.bitrate_max_kbps)
+    bused+=(size_t)snprintf(bitrates+bused,sizeof bitrates-bused,"%s%d",bused>1?",":"",presets[i]);
+  bitrates[bused++]=']';bitrates[bused]=0;""",
+    1,
+)
+config_format_anchor = r'profile_error_height\":%d}", platform,'
+assert config_format_anchor in srv
+srv = srv.replace(
+    config_format_anchor,
+    r'profile_error_height\":%d,\"bitrate_kbps\":%d,\"bitrate_max_kbps\":%d,\"bitrate_changing\":%s,\"bitrate_error\":%s,\"bitrate_presets\":%s}", platform,',
+    1,
+)
+config_args_anchor = '      live.profile_changing ? "true" : "false", live.profile_error ? "true" : "false", live.profile_error_height);'
+assert config_args_anchor in srv
+srv = srv.replace(
+    config_args_anchor,
+    '      live.profile_changing ? "true" : "false", live.profile_error ? "true" : "false", live.profile_error_height,\n      live.bitrate_kbps, live.bitrate_max_kbps, live.bitrate_changing ? "true" : "false",\n      live.bitrate_error ? "true" : "false", bitrates);',
+    1,
+)
+
+bitrate_route_anchor = '  } else if (!strcmp(method, "POST") && !strncmp(path, "/capture/profile", 16)) {\n    select_profile(fd, path);'
+assert bitrate_route_anchor in srv
+srv = srv.replace(
+    bitrate_route_anchor,
+    '  } else if (!strcmp(method, "POST") && !strncmp(path, "/capture/bitrate", 16)) {\n    select_bitrate(fd, path);\n' + bitrate_route_anchor,
+    1,
+)
+
+bitrate_clear_anchor = "    if (live.profile_changing && live.profile_height == height) live.profile_changing = 0;"
+assert bitrate_clear_anchor in srv
+srv = srv.replace(
+    bitrate_clear_anchor,
+    bitrate_clear_anchor + "\n    if (live.bitrate_changing && live.bitrate_target == live.bitrate_kbps) live.bitrate_changing = 0;",
+    1,
+)
+
+record_quality_anchor = """    if (live.profile_changing) {
+      pthread_mutex_unlock(&live.lock);
+      profile_reply(fd, 409, \"Wait for the resolution change before recording\");"""
+assert record_quality_anchor in srv
+srv = srv.replace(
+    record_quality_anchor,
+    """    if (live.profile_changing || live.bitrate_changing) {
+      pthread_mutex_unlock(&live.lock);
+      profile_reply(fd, 409, \"Wait for the capture quality change before recording\");""",
+    1,
+)
+
 root_anchor = '  if (!strcmp(method, "GET") && !strcmp(path, "/")) reply(fd, "text/html; charset=utf-8", PBS_H264_HTML, sizeof PBS_H264_HTML - 1);'
 assert root_anchor in srv
 srv = srv.replace(
@@ -488,22 +649,30 @@ rtmp_routes = route_anchor + """
     } else if (ps4_rtmp_bridge_is_active()) {
       reply(fd, "application/json", "{\\"ok\\":false,\\"error\\":\\"active\\"}", 29);
     } else {
-    int w = 1280, h = 720, f = 60;
+    int w = 1280, h = 720, f = 60, changing = 0;
     unsigned char sps[128], pps[128];
     size_t sps_len = 0, pps_len = 0;
     pthread_mutex_lock(&live.lock);
-    if (live.width > 0) w = live.width;
-    if (live.height > 0) h = live.height;
-    if (live.fps > 0) f = live.fps;
-    if (live.sps_len > 0 && live.sps_len <= sizeof sps) { memcpy(sps, live.sps, live.sps_len); sps_len = live.sps_len; }
-    if (live.pps_len > 0 && live.pps_len <= sizeof pps) { memcpy(pps, live.pps, live.pps_len); pps_len = live.pps_len; }
-    live.key_request = 1;
+    changing = live.profile_changing || live.bitrate_changing;
+    if (!changing) {
+      if (live.width > 0) w = live.width;
+      if (live.height > 0) h = live.height;
+      if (live.fps > 0) f = live.fps;
+      if (live.sps_len > 0 && live.sps_len <= sizeof sps) { memcpy(sps, live.sps, live.sps_len); sps_len = live.sps_len; }
+      if (live.pps_len > 0 && live.pps_len <= sizeof pps) { memcpy(pps, live.pps, live.pps_len); pps_len = live.pps_len; }
+      live.key_request = 1;
+    }
     pthread_mutex_unlock(&live.lock);
+    if (changing) {
+      reply(fd, "application/json", "{\\"ok\\":false,\\"error\\":\\"changing\\"}", 31);
+    } else {
     if (sps_len > 0 && pps_len > 0) ps4_rtmp_bridge_set_sps_pps(sps, sps_len, pps, pps_len);
     orbiscast_audio_udp_start(ORBISCAST_AUDIO_UDP_PORT);
+    ps4_rtmp_bridge_set_bitrate_kbps(pbs_h264_get_bitrate());
     int rc = ps4_rtmp_bridge_start(decoded[0] ? decoded : NULL, w, h, f, ORBISCAST_AUDIO_RATE, ORBISCAST_AUDIO_CHANNELS);
     if (rc == 0) reply(fd, "application/json", "{\\"ok\\":true}", 11);
     else reply(fd, "application/json", "{\\"ok\\":false,\\"error\\":\\"start_failed\\"}", 35);
+    }
     }
   } else if (!strcmp(method, "POST") && !strcmp(path, "/rtmp/stop")) {
     ps4_rtmp_bridge_stop();
@@ -525,13 +694,30 @@ assert stop_route in srv
 srv = srv.replace(stop_route, "", 1)
 open(srv_path, "w", encoding="utf-8").write(srv)
 
+# 3b. Export the bitrate control surface used by both console backends.
+srvh = open(srv_h_path, "r", encoding="utf-8").read()
+srvh_anchor = """int pbs_h264_take_profile_request(int *height);
+void pbs_h264_profile_failed(void);"""
+assert srvh_anchor in srvh
+srvh = srvh.replace(
+    srvh_anchor,
+    srvh_anchor + """
+int pbs_h264_take_bitrate_request(int *kbps);
+void pbs_h264_bitrate_failed(void);
+void pbs_h264_set_bitrate(int kbps, int max_kbps);
+int pbs_h264_get_bitrate(void);
+int pbs_h264_get_bitrate_max(void);""",
+    1,
+)
+open(srv_h_path, "w", encoding="utf-8").write(srvh)
+
 # 4. Add OrbisCast sources + vo-aacenc flags to payload/build.sh (both PS4 & PS5)
 bld = open(bld_path, "r", encoding="utf-8").read()
 src_anchor = '"$root/src/common/http/server.c"'
 assert src_anchor in bld
 bld = bld.replace(
     src_anchor,
-    src_anchor + ' "$root/src/ps4_stream/stream_target.c" "$root/src/ps4_stream/amf0.c" "$root/src/ps4_stream/h264_flv.c" "$root/src/ps4_stream/rtmp_tls.c" "$root/src/ps4_stream/rtmp_client.c" "$root/src/ps4_stream/rtmp_bridge.c" "$root/src/ps4_stream/aac_udp.c" "${VO_AACENC_LIB:-/opt/vo-aacenc/lib/libvo-aacenc.a}" "${BEARSSL_LIB:-/work/out/libbearssl.a}"',
+    src_anchor + ' "$root/src/ps4_stream/stream_target.c" "$root/src/ps4_stream/capture_quality.c" "$root/src/ps4_stream/amf0.c" "$root/src/ps4_stream/h264_flv.c" "$root/src/ps4_stream/rtmp_tls.c" "$root/src/ps4_stream/rtmp_client.c" "$root/src/ps4_stream/rtmp_bridge.c" "$root/src/ps4_stream/aac_udp.c" "${VO_AACENC_LIB:-/opt/vo-aacenc/lib/libvo-aacenc.a}" "${BEARSSL_LIB:-/work/out/libbearssl.a}"',
 )
 bld = bld.replace(
     'includes=(-I"$root/src" -I"$root/build/generated")',
@@ -551,6 +737,7 @@ m = m.replace(m_inc, m_inc + """
 #include "platform/ps4/capture/remote.h"
 #include "platform/ps4/system/credentials.h"
 #include "ps4_stream/rtmp_bridge.h"
+#include "ps4_stream/capture_quality.h"
 
 static volatile sig_atomic_t oc_shutdown_requested = 0;
 static int oc_saw_shellui = 0;
@@ -593,6 +780,44 @@ static int oc_check_console_shutdown(FILE *log) {
 }
 """, 1)
 
+# 5a. Load persisted capture quality before CLI overrides; compile-time
+# capture-height experiments remain their own default.
+m_mkdir_anchor = '  mkdir(PBS_PS4_DATA_ROOT, 0777); mkdir(PBS_PS4_CAPTURE_DIR, 0777);'
+assert m_mkdir_anchor in m
+m = m.replace(
+    m_mkdir_anchor,
+    m_mkdir_anchor + '\n  mkdir("/data/orbiscast", 0700);',
+    1,
+)
+
+m_height_anchor = "  int height = PBS_PS4_CAPTURE_HEIGHT;\n  int width = height == 1080 ? 1920 : 1280;"
+assert m_height_anchor in m
+m = m.replace(
+    m_height_anchor,
+    """  int height = PBS_PS4_CAPTURE_HEIGHT;
+  int bitrate_kbps = PS4_CAPTURE_BITRATE_DEFAULT_PS4_KBPS;
+  {
+    int cfg_height = PBS_PS4_CAPTURE_HEIGHT;
+    int cfg_bitrate_kbps = PS4_CAPTURE_BITRATE_DEFAULT_PS4_KBPS;
+    if (ps4_capture_cfg_load(\"/data/orbiscast/capture.cfg\", &cfg_height, &cfg_bitrate_kbps) == 0 &&
+        cfg_height == 720 &&
+        ps4_capture_bitrate_valid(cfg_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS)) {
+      height = cfg_height;
+      bitrate_kbps = cfg_bitrate_kbps;
+    }
+  }
+  int width = height == 1080 ? 1920 : 1280;""",
+    1,
+)
+
+m_quality_init_anchor = "  const pbs_ps4_firmware *firmware = pbs_ps4_firmware_find(kernel_get_fw_version());"
+assert m_quality_init_anchor in m
+m = m.replace(
+    m_quality_init_anchor,
+    "  pbs_h264_enable_profile_mask(1u);\n  pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);\n" + m_quality_init_anchor,
+    1,
+)
+
 m_start = '  fprintf(log, "PBS PS4 startup argc=%d argv=%p\\n", argc, (void *)argv);'
 assert m_start in m
 m = m.replace(m_start, m_start + '\n  oc_install_shutdown_handlers();\n  oc_saw_shellui = (pbs_find_pid("SceShellUI") > 0);', 1)
@@ -610,7 +835,7 @@ m = m.replace(
 
 m_var = "  unsigned retries = 0;"
 assert m_var in m
-m = m.replace(m_var, "  unsigned retries = 0;\n  int rp_standby = 0;\n  int startup_notified = 0;", 1)
+m = m.replace(m_var, "  unsigned retries = 0;\n  int rp_standby = 0;\n  int startup_notified = 0;\n  int user_reconfig = 0, user_reconfig_height = 0, user_reconfig_bitrate = 0;\n  int prev_height = height, prev_bitrate_kbps = bitrate_kbps;\n  int user_switch = 0, requested_height = 0, requested_bitrate_kbps = 0;", 1)
 
 m_begin_fail = """  if (pbs_ps4_capture_begin(log)) {
     pbs_problem_record(log, PBS_PROBLEM_FATAL, "ownership", 0, 0,"""
@@ -651,6 +876,30 @@ m = m.replace(
   }""",
     1,
 )
+
+# 5b. Use the requested bitrate on the normal 60fps RemotePlay request;
+# bounded 30fps/low-memory experiments keep their compile-time request path.
+m_rate_anchor = """  if (pbs_ps4_make_video_request_at_rate(params, (unsigned)height, PBS_PS4_CAPTURE_USAGE,
+                                 PBS_PS4_IMAGE_PASTE, PBS_PS4_CAPTURE_FPS)) {"""
+assert m_rate_anchor in m
+m_rate_fix = """#if PBS_PS4_CAPTURE_FPS == 60
+  int video_request_rc = pbs_ps4_make_video_request_at_bitrate(params, (unsigned)height,
+      PBS_PS4_CAPTURE_USAGE, PBS_PS4_IMAGE_PASTE, (unsigned)bitrate_kbps);
+#else
+  int video_request_rc = pbs_ps4_make_video_request_at_rate(params, (unsigned)height,
+      PBS_PS4_CAPTURE_USAGE, PBS_PS4_IMAGE_PASTE, PBS_PS4_CAPTURE_FPS);
+#endif
+  if (video_request_rc) {"""
+m = m.replace(m_rate_anchor, m_rate_fix, 1)
+
+m_server_call = "  if (pbs_h264_server_start_at_rate(port, width, height, PBS_PS4_CAPTURE_FPS, sps, sps_len, pps, pps_len)) {"
+assert m_server_call in m
+m = m.replace(
+    m_server_call,
+    "  pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);\n" + m_server_call,
+    1,
+)
+
 
 m_open = """  if (rc < 0 || !handle) {
     /* libSceAvcap may reserve its capture-ID bitmap before the IPC open"""
@@ -705,6 +954,23 @@ m = m.replace(
     retries = 0;
     ps4_rtmp_bridge_set_standby(0);
   }""",
+    1,
+)
+
+m_quality_saved_anchor = "  server_ready = 1;\n  if (rp_standby) {"
+assert m_quality_saved_anchor in m
+m = m.replace(
+    m_quality_saved_anchor,
+    """  server_ready = 1;
+  if (user_reconfig) {
+    if (ps4_capture_cfg_save(\"/data/orbiscast/capture.cfg\", height, bitrate_kbps) == 0) {
+      fprintf(log, \"Capture quality saved height=%d bitrate_kbps=%d\\n\", height, bitrate_kbps);
+    } else {
+      fprintf(log, \"Capture quality save failed errno=%d\\n\", errno);
+    }
+    user_reconfig = user_reconfig_height = user_reconfig_bitrate = 0;
+  }
+  if (rp_standby) {""",
     1,
 )
 
@@ -778,6 +1044,184 @@ m_retry_fix = """  if (oc_shutdown_requested) {
   }
 """ + m_retry
 m = m.replace(m_retry, m_retry_fix, 1)
+
+# 5c. Apply user-requested quality changes only after a clean Stop+Close.
+# A failed reopened quality rolls back only on the same clean path; failed
+# OpenVideoEx or failed Stop/Close keeps the existing quarantine behavior.
+m_quality_retry = """  if ((server_ready && !pbs_h264_server_running()) || retries >= 3 ||
+      (deadline && milliseconds() >= deadline)) {
+    status = 1;
+    fprintf(log, \"Avcap recovery incomplete after %u attempts\\n\", retries);
+    pbs_problem_record(log, PBS_PROBLEM_FATAL, \"recovery\", 0, 0,
+                       \"Avcap recovery incomplete after %u attempts\", retries);
+    goto cleanup;
+  }
+  ++retries;
+  fprintf(log, \"Avcap reopen attempt %u/3\\n\", retries);"""
+assert m_quality_retry in m
+m_quality_retry_fix = """  if (user_reconfig) {
+    fprintf(log, \"Capture quality change failed; rolling back to %dp %d kbps\\n\",
+            prev_height, prev_bitrate_kbps);
+    height = prev_height;
+    width = height == 1080 ? 1920 : 1280;
+    bitrate_kbps = prev_bitrate_kbps;
+    pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);
+    if (user_reconfig_height) pbs_h264_profile_failed();
+    if (user_reconfig_bitrate) pbs_h264_bitrate_failed();
+    user_reconfig = user_reconfig_height = user_reconfig_bitrate = 0;
+    user_switch = 1;
+  } else {
+    user_switch = 0;
+  }
+  requested_height = 0;
+  if (pbs_h264_take_profile_request(&requested_height)) {
+    if (requested_height == 720 || requested_height == 1080) {
+      user_reconfig_height = 1;
+      user_reconfig = 1;
+      prev_height = height;
+      prev_bitrate_kbps = bitrate_kbps;
+      height = requested_height;
+      width = height == 1080 ? 1920 : 1280;
+      user_switch = 1;
+    } else {
+      pbs_h264_profile_failed();
+    }
+  }
+  requested_bitrate_kbps = 0;
+  if (pbs_h264_take_bitrate_request(&requested_bitrate_kbps)) {
+    if (ps4_capture_bitrate_valid(requested_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS)) {
+      if (!user_reconfig) {
+        prev_height = height;
+        prev_bitrate_kbps = bitrate_kbps;
+      }
+      user_reconfig_bitrate = 1;
+      user_reconfig = 1;
+      bitrate_kbps = requested_bitrate_kbps;
+      user_switch = 1;
+    } else {
+      pbs_h264_bitrate_failed();
+    }
+  }
+  if ((server_ready && !pbs_h264_server_running()) || (!user_switch && retries >= 3) ||
+      (deadline && milliseconds() >= deadline)) {
+    status = 1;
+    fprintf(log, \"Avcap recovery incomplete after %u attempts\\n\", retries);
+    pbs_problem_record(log, PBS_PROBLEM_FATAL, \"recovery\", 0, 0,
+                       \"Avcap recovery incomplete after %u attempts\", retries);
+    goto cleanup;
+  }
+  if (!user_switch) {
+    ++retries;
+    fprintf(log, \"Avcap reopen attempt %u/3\\n\", retries);
+  } else {
+    fprintf(log, \"User-requested capture quality change: height=%d bitrate_kbps=%d\\n\",
+            height, bitrate_kbps);
+  }"""
+m = m.replace(m_quality_retry, m_quality_retry_fix, 1)
+
+# 6. Minimal PS5 bitrate wiring against the shared HTTP server.
+m5 = open(main5_path, "r", encoding="utf-8").read()
+m5_inc = '#include "common/http/server.h"'
+assert m5_inc in m5
+m5 = m5.replace(m5_inc, m5_inc + '\n#include "ps4_stream/capture_quality.h"', 1)
+
+m5_default_bitrate = "    requested_video_bitrate = 60000000;"
+assert m5_default_bitrate in m5
+m5 = m5.replace(
+    m5_default_bitrate,
+    """    requested_video_bitrate = (uint32_t)PS4_CAPTURE_BITRATE_DEFAULT_PS5_KBPS * 1000u;
+    {
+      int cfg_height = 0, cfg_bitrate_kbps = 0;
+      if (ps4_capture_cfg_load("/data/orbiscast/capture.cfg", &cfg_height, &cfg_bitrate_kbps) == 0 &&
+          ps4_capture_bitrate_valid(cfg_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS5_KBPS)) {
+        requested_video_bitrate = (uint32_t)cfg_bitrate_kbps * 1000u;
+      }
+    }""",
+    1,
+)
+
+m5_bitrate_init = "    requested_video_budget = requested_video_bitrate;"
+assert m5_bitrate_init in m5
+m5 = m5.replace(
+    m5_bitrate_init,
+    m5_bitrate_init + "\n    pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);",
+    1,
+)
+
+m5_server_start = "            int server_rc = pbs_h264_server_start(port, width, height, metadata + 0x18, sps_len, metadata + 0xa0, pps_len);"
+assert m5_server_start in m5
+m5 = m5.replace(
+    m5_server_start,
+    "            pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);\n" + m5_server_start,
+    1,
+)
+
+m5_change_state = "    int changing_profile = 0;"
+assert m5_change_state in m5
+m5 = m5.replace(
+    m5_change_state,
+    "    int changing_profile = 0;\n    int changing_bitrate = 0;\n    uint32_t previous_video_bitrate = requested_video_bitrate;\n    uint32_t previous_video_budget = requested_video_budget;",
+    1,
+)
+
+m5_profile_failed = """    if (changing_profile && !live_profile_ready) {
+      pbs_h264_profile_failed();
+      width = previous_profile.width; height = previous_profile.height;
+      capture_feature = previous_profile.feature;
+    }
+    changing_profile = 0;"""
+assert m5_profile_failed in m5
+m5 = m5.replace(
+    m5_profile_failed,
+    """    if (changing_profile && !live_profile_ready) {
+      pbs_h264_profile_failed();
+      width = previous_profile.width; height = previous_profile.height;
+      capture_feature = previous_profile.feature;
+    }
+    if (changing_bitrate && !live_profile_ready) {
+      requested_video_bitrate = previous_video_bitrate;
+      requested_video_budget = previous_video_budget;
+      pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);
+      pbs_h264_bitrate_failed();
+    }
+    changing_profile = 0;
+    changing_bitrate = 0;""",
+    1,
+)
+
+m5_take_profile = """    if (live_request && clear_ok && !ctx.asserted && pbs_h264_take_profile_request(&requested_height)) {
+      pbs_capture_profile next;
+      if (!pbs_capture_profile_for_height(requested_height, &next)) {
+        /* A web/Studio selection is explicit, just like a command-line
+         * profile. Do not silently replace it with the automatic startup profile. */
+        automatic_resolution = 0;
+        previous_profile = (pbs_capture_profile){width, height, capture_feature};
+        width = next.width; height = next.height; capture_feature = next.feature;
+        changing_profile = 1;
+      }
+    }"""
+assert m5_take_profile in m5
+m5 = m5.replace(
+    m5_take_profile,
+    m5_take_profile + """
+    if (live_request && clear_ok && !ctx.asserted && pbs_h264_take_bitrate_request(&requested_bitrate_kbps)) {
+      previous_video_bitrate = requested_video_bitrate;
+      previous_video_budget = requested_video_budget;
+      requested_video_bitrate = (uint32_t)requested_bitrate_kbps * 1000u;
+      requested_video_budget = requested_video_bitrate;
+      changing_bitrate = 1;
+    }""",
+    1,
+)
+
+m5_requested_decl = "    int requested_height = 0;"
+assert m5_requested_decl in m5
+m5 = m5.replace(
+    m5_requested_decl,
+    "    int requested_height = 0;\n    int requested_bitrate_kbps = 0;",
+    1,
+)
+open(main5_path, "w", encoding="utf-8").write(m5)
 open(main_path, "w", encoding="utf-8").write(m)
 PY
 
