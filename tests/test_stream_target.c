@@ -176,6 +176,204 @@ static void test_capture_cfg_load_save(void)
     remove(path);
 }
 
+static void test_capture_profile_and_width(void)
+{
+    assert(PS4_CAPTURE_FPS_DEFAULT == 60);
+    assert(PS4_CAPTURE_VIDEO_REQUEST_WORDS == 66);
+    assert(PS4_CAPTURE_BITRATE_SETINFO_WORDS == 11);
+
+    const int heights[] = {360, 540, 720, 1080};
+    const int widths[] = {640, 960, 1280, 1920};
+    const int prof30[] = {13, 14, 15, 16};
+    const int prof60[] = {17, 18, 19, 20};
+    for (size_t i = 0; i < sizeof(heights) / sizeof(heights[0]); i++) {
+        assert(ps4_capture_width_for_height(heights[i]) == widths[i]);
+        assert(ps4_capture_avcap_profile_id(heights[i], 30) == prof30[i]);
+        assert(ps4_capture_avcap_profile_id(heights[i], 60) == prof60[i]);
+    }
+    assert(ps4_capture_width_for_height(0) == 0);
+    assert(ps4_capture_width_for_height(359) == 0);
+    assert(ps4_capture_width_for_height(1440) == 0);
+    assert(ps4_capture_width_for_height(-720) == 0);
+
+    assert(ps4_capture_fps_valid(30));
+    assert(ps4_capture_fps_valid(60));
+    assert(!ps4_capture_fps_valid(0));
+    assert(!ps4_capture_fps_valid(29));
+    assert(!ps4_capture_fps_valid(31));
+    assert(!ps4_capture_fps_valid(59));
+    assert(!ps4_capture_fps_valid(61));
+    assert(!ps4_capture_fps_valid(-30));
+
+    assert(ps4_capture_avcap_profile_id(1440, 30) == -1);
+    assert(ps4_capture_avcap_profile_id(0, 60) == -1);
+    assert(ps4_capture_avcap_profile_id(720, 0) == -1);
+    assert(ps4_capture_avcap_profile_id(720, 29) == -1);
+    assert(ps4_capture_avcap_profile_id(720, 61) == -1);
+    assert(ps4_capture_avcap_profile_id(-720, 30) == -1);
+}
+
+static void expect_request_case(int height, int fps, int profile_id,
+                                uint32_t frame_bytes, uint32_t bits_per_frame,
+                                uint32_t encoder_field)
+{
+    uint32_t req[PS4_CAPTURE_VIDEO_REQUEST_WORDS];
+    memset(req, 0xa5, sizeof(req));
+    assert(ps4_capture_build_ps4_request(req, height, fps, 4500, 0, 0) == 0);
+
+    uint32_t expect[PS4_CAPTURE_VIDEO_REQUEST_WORDS] = {0};
+    expect[0x08 / 4] = expect[0x0c / 4] = (uint32_t)profile_id;
+    expect[0x10 / 4] = 4090909u;
+    expect[0x14 / 4] = 4500000u;
+    expect[0x18 / 4] = 0x44u;
+    expect[0x1c / 4] = (uint32_t)fps;
+    expect[0x24 / 4] = 1u;
+    expect[0x30 / 4] = 9u;
+    expect[0x34 / 4] = frame_bytes;
+    expect[0x38 / 4] = 35u;
+    expect[0x3c / 4] = 51u;
+    expect[0x40 / 4] = 2308u;
+    expect[0x44 / 4] = 1501u;
+    expect[0x48 / 4] = frame_bytes;
+    expect[0x4c / 4] = encoder_field;
+    expect[0x50 / 4] = bits_per_frame;
+    expect[0x54 / 4] = (uint32_t)fps;
+    for (size_t i = 0; i < PS4_CAPTURE_VIDEO_REQUEST_WORDS; i++) {
+        assert(req[i] == expect[i]);
+    }
+}
+
+static void test_capture_build_ps4_request(void)
+{
+    expect_request_case(360, 30, 13, 18750u, 150000u, 25u);
+    expect_request_case(540, 60, 18, 9375u, 75000u, 25u);
+    expect_request_case(720, 60, 19, 9375u, 75000u, 25u);
+    expect_request_case(1080, 30, 16, 18750u, 150000u, 20u);
+    expect_request_case(1080, 60, 20, 9375u, 75000u, 20u);
+
+    uint32_t req[PS4_CAPTURE_VIDEO_REQUEST_WORDS];
+    memset(req, 0xa5, sizeof(req));
+    assert(ps4_capture_build_ps4_request(req, 720, 60, 4500, 1, 1) == 0);
+    assert(req[0x04 / 4] == 1u);
+    assert(req[0x5c / 4] == 0x01800000u);
+    assert(req[0x60 / 4] == 0x01600180u);
+    assert(req[0x64 / 4] == 0x00034000u);
+    assert(memcmp((unsigned char *)req + 0x68, "/SceRemotePlayImagePaste", 24) == 0);
+    for (size_t i = 0x68 + 24; i < 0x88; i++) {
+        assert(((unsigned char *)req)[i] == 0);
+    }
+    for (size_t i = 0x88 / 4; i < PS4_CAPTURE_VIDEO_REQUEST_WORDS; i++) {
+        assert(req[i] == 0);
+    }
+
+    assert(ps4_capture_build_ps4_request(0, 720, 60, 4500, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 1440, 60, 4500, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 0, 60, 4500, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 29, 4500, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 61, 4500, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 60, 999, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 60, 15001, 0, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 60, 4500, 2, 0) != 0);
+    assert(ps4_capture_build_ps4_request(req, 720, 60, 4500, 0, 2) != 0);
+}
+
+static void expect_setinfo_case(int kbps, int fps, uint32_t rate_class,
+                                uint32_t frame_bytes, uint32_t bits_per_frame)
+{
+    uint32_t payload[PS4_CAPTURE_BITRATE_SETINFO_WORDS];
+    memset(payload, 0xa5, sizeof(payload));
+    assert(ps4_capture_build_bitrate_setinfo(payload, kbps, fps) == 0);
+    uint32_t expect[PS4_CAPTURE_BITRATE_SETINFO_WORDS] = {0};
+    expect[0] = rate_class;
+    expect[1] = (uint32_t)kbps * 1000u;
+    expect[2] = frame_bytes;
+    expect[7] = frame_bytes;
+    expect[9] = bits_per_frame;
+    expect[10] = (uint32_t)fps;
+    for (size_t i = 0; i < PS4_CAPTURE_BITRATE_SETINFO_WORDS; i++) {
+        assert(payload[i] == expect[i]);
+    }
+}
+
+static void test_capture_build_bitrate_setinfo(void)
+{
+    expect_setinfo_case(2500, 30, 2272727u, 10416u, 83333u);
+    expect_setinfo_case(4500, 60, 4090909u, 9375u, 75000u);
+
+    uint32_t payload[PS4_CAPTURE_BITRATE_SETINFO_WORDS];
+    assert(ps4_capture_build_bitrate_setinfo(0, 2500, 30) != 0);
+    assert(ps4_capture_build_bitrate_setinfo(payload, 999, 30) != 0);
+    assert(ps4_capture_build_bitrate_setinfo(payload, 15001, 30) != 0);
+    assert(ps4_capture_build_bitrate_setinfo(payload, 2500, 29) != 0);
+    assert(ps4_capture_build_bitrate_setinfo(payload, 2500, 61) != 0);
+    assert(ps4_capture_build_bitrate_setinfo(payload, 2500, 0) != 0);
+}
+
+static void test_capture_cfg_ex(void)
+{
+    int height = 0;
+    int fps = 0;
+    int kbps = 0;
+    assert(ps4_capture_cfg_parse_ex("height=540\nfps=30\nbitrate_kbps=2500\n", &height, &fps, &kbps) == 0);
+    assert(height == 540);
+    assert(fps == 30);
+    assert(kbps == 2500);
+
+    height = 0;
+    fps = 60;
+    kbps = 0;
+    assert(ps4_capture_cfg_parse_ex("height=720\nbitrate_kbps=4500\n", &height, &fps, &kbps) == 0);
+    assert(height == 720);
+    assert(fps == 60);
+    assert(kbps == 4500);
+
+    height = 0;
+    fps = 0;
+    kbps = 0;
+    assert(ps4_capture_cfg_parse_ex("bitrate_kbps=3500\nfps=60\nheight=360\n", &height, &fps, &kbps) == 0);
+    assert(height == 360);
+    assert(fps == 60);
+    assert(kbps == 3500);
+
+    char buf[96];
+    size_t n = ps4_capture_cfg_format_ex(buf, sizeof(buf), 540, 30, 2500);
+    assert(n == strlen("height=540\nfps=30\nbitrate_kbps=2500\n"));
+    assert(strcmp(buf, "height=540\nfps=30\nbitrate_kbps=2500\n") == 0);
+    assert(ps4_capture_cfg_format_ex(buf, 4, 540, 30, 2500) == 3);
+    assert(ps4_capture_cfg_format_ex(0, sizeof(buf), 540, 30, 2500) == 0);
+
+    const char *path = "build/test_capture_ex.cfg";
+    assert(ps4_capture_cfg_save_ex(path, 540, 30, 2500) == 0);
+    height = 0;
+    fps = 0;
+    kbps = 0;
+    assert(ps4_capture_cfg_load_ex(path, &height, &fps, &kbps) == 0);
+    assert(height == 540);
+    assert(fps == 30);
+    assert(kbps == 2500);
+
+    FILE *f = fopen(path, "w");
+    assert(f != 0);
+    fputs("height=720\nbitrate_kbps=4500\n", f);
+    assert(fclose(f) == 0);
+    height = 0;
+    fps = 60;
+    kbps = 0;
+    assert(ps4_capture_cfg_load_ex(path, &height, &fps, &kbps) == 0);
+    assert(height == 720);
+    assert(fps == 60);
+    assert(kbps == 4500);
+
+    assert(ps4_capture_cfg_save_ex(path, 540, 29, 2500) != 0);
+    assert(ps4_capture_cfg_save_ex(path, 0, 30, 2500) != 0);
+    assert(ps4_capture_cfg_save_ex(path, 540, 30, 0) != 0);
+    assert(ps4_capture_cfg_save_ex(0, 540, 30, 2500) != 0);
+    assert(ps4_capture_cfg_load_ex(path, 0, &fps, &kbps) != 0);
+    assert(ps4_capture_cfg_load_ex(path, &height, 0, &kbps) != 0);
+    assert(ps4_capture_cfg_load_ex(path, &height, &fps, 0) != 0);
+    remove(path);
+}
+
 static void test_json_validate_object(void)
 {
     const char *valid[] = {
@@ -235,6 +433,10 @@ int main(void)
     test_capture_parse_query_int();
     test_capture_cfg_parse_and_format();
     test_capture_cfg_load_save();
+    test_capture_profile_and_width();
+    test_capture_build_ps4_request();
+    test_capture_build_bitrate_setinfo();
+    test_capture_cfg_ex();
     assert(run_rtmp_tests() == 0);
     return 0;
 }
