@@ -40,7 +40,8 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
                      int height,
                      int fps,
                      int audio_rate,
-                     int audio_channels);
+                     int audio_channels,
+                     int video_bitrate_kbps);
 
 int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
                                 const char *rtmp_url,
@@ -49,6 +50,7 @@ int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
                                 int fps,
                                 int audio_rate,
                                 int audio_channels,
+                                int video_bitrate_kbps,
                                 const void *trust_anchors,
                                 size_t trust_anchor_count);
 

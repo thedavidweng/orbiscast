@@ -130,6 +130,8 @@ typedef struct {
   int listen_fd;
   size_t total_received;
   int handshake_ok;
+  uint8_t prefix[4096];
+  size_t prefix_len;
 } mock_rtmp_t;
 
 static void *mock_rtmp_server(void *arg) {
@@ -172,11 +174,29 @@ static void *mock_rtmp_server(void *arg) {
       if (r <= 0) {
         break;
       }
+      if (m->prefix_len < sizeof(m->prefix)) {
+        size_t take = (size_t)r;
+        if (take > sizeof(m->prefix) - m->prefix_len) {
+          take = sizeof(m->prefix) - m->prefix_len;
+        }
+        memcpy(m->prefix + m->prefix_len, sink, take);
+        m->prefix_len += take;
+      }
       m->total_received += (size_t)r;
     }
   }
   close(c);
   return NULL;
+}
+
+static int prefix_has(const mock_rtmp_t *m, const char *needle) {
+  size_t nlen = strlen(needle);
+  for (size_t i = 0; i + nlen <= m->prefix_len; i++) {
+    if (memcmp(m->prefix + i, needle, nlen) == 0) {
+      return 1;
+    }
+  }
+  return 0;
 }
 
 static void test_rtmp_loopback(void) {
@@ -203,7 +223,7 @@ static void test_rtmp_loopback(void) {
   snprintf(url, sizeof(url), "rtmp://127.0.0.1:%u/app/test_key", (unsigned)port);
 
   ps4_rtmp_t ctx;
-  assert(ps4_rtmp_connect(&ctx, url, 1280, 720, 60, 48000, 2) == 0);
+  assert(ps4_rtmp_connect(&ctx, url, 1280, 720, 60, 48000, 2, 4500) == 0);
 
   uint8_t big_frame[6000];
   uint8_t hdr[] = {
@@ -225,6 +245,9 @@ static void test_rtmp_loopback(void) {
 
   assert(mock.handshake_ok == 1);
   assert(mock.total_received > 6200);
+  assert(prefix_has(&mock, "onMetaData"));
+  assert(prefix_has(&mock, "videodatarate"));
+  assert(prefix_has(&mock, "audiodatarate"));
 }
 
 static const unsigned char TEST_TLS_CERT_DER[] = {
@@ -406,7 +429,7 @@ static void test_rtmps_loopback(void) {
 
   /* Untrusted self-signed cert must be rejected when using default root CAs. */
   ps4_rtmp_t bad_ctx;
-  assert(ps4_rtmp_connect(&bad_ctx, url, 1280, 720, 60, 48000, 2) != 0);
+  assert(ps4_rtmp_connect(&bad_ctx, url, 1280, 720, 60, 48000, 2, 0) != 0);
 
   br_x509_trust_anchor ta;
   memset(&ta, 0, sizeof(ta));
@@ -419,7 +442,7 @@ static void test_rtmps_loopback(void) {
   ta.pkey.key.ec.qlen = sizeof(TEST_TLS_EC_PUB);
 
   ps4_rtmp_t ctx;
-  assert(ps4_rtmp_connect_with_trust(&ctx, url, 1280, 720, 60, 48000, 2, &ta, 1) == 0);
+  assert(ps4_rtmp_connect_with_trust(&ctx, url, 1280, 720, 60, 48000, 2, 0, &ta, 1) == 0);
 
   uint8_t big_frame[6000];
   uint8_t hdr[] = {
@@ -531,6 +554,63 @@ static void test_rtmp_bridge_standby_and_av(void) {
   assert(strstr(status_buf, "\"live_service\":\"\"") != NULL);
   pthread_join(th, NULL);
   close(sfd);
+
+  /* No bitrate configured: videodatarate must be absent, audiodatarate present. */
+  assert(prefix_has(&mock, "audiodatarate"));
+  assert(!prefix_has(&mock, "videodatarate"));
+  assert(strstr(status_buf, "\"target_kbps\":0") != NULL);
+}
+
+static void test_rtmp_bridge_ring_backpressure(void) {
+  size_t video_limit = PS4_RTMP_RING_SLOTS - PS4_RTMP_RING_AUDIO_RESERVE;
+  assert(!ps4_rtmp_ring_video_full(0, 0, 100));
+  assert(!ps4_rtmp_ring_video_full(video_limit - 1, 0, 100));
+  assert(ps4_rtmp_ring_video_full(video_limit, 0, 100));
+  assert(!ps4_rtmp_ring_video_full(0, PS4_RTMP_RING_MAX_BYTES - 100, 100));
+  assert(ps4_rtmp_ring_video_full(0, PS4_RTMP_RING_MAX_BYTES - 99, 100));
+  assert(ps4_rtmp_ring_video_full(0, 0, PS4_RTMP_RING_MAX_BYTES + 1));
+
+  /* Audio may use the reserved slots and only drops on a completely full ring. */
+  assert(!ps4_rtmp_ring_audio_full(video_limit));
+  assert(!ps4_rtmp_ring_audio_full(PS4_RTMP_RING_SLOTS - 1));
+  assert(ps4_rtmp_ring_audio_full(PS4_RTMP_RING_SLOTS));
+
+  /* Blackbox: a dead server never drains the ring, so excess video frames drop. */
+  int probe = socket(AF_INET, SOCK_STREAM, 0);
+  assert(probe >= 0);
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  assert(inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) == 1);
+  addr.sin_port = 0;
+  assert(bind(probe, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+  socklen_t alen = sizeof(addr);
+  assert(getsockname(probe, (struct sockaddr *)&addr, &alen) == 0);
+  uint16_t dead_port = ntohs(addr.sin_port);
+  close(probe);
+
+  char url[128];
+  snprintf(url, sizeof(url), "rtmp://127.0.0.1:%u/app/dead_key", (unsigned)dead_port);
+  ps4_rtmp_bridge_set_bitrate_kbps(4500);
+  assert(ps4_rtmp_bridge_start(url, 1280, 720, 60, 48000, 2) == 0);
+
+  char status_buf[640];
+  ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf));
+  assert(strstr(status_buf, "\"target_kbps\":4500") != NULL);
+
+  uint8_t idr[] = {0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21};
+  int feeds = 200;
+  for (int i = 0; i < feeds; i++) {
+    ps4_rtmp_bridge_feed_video(idr, sizeof(idr), (uint32_t)(90000 + i * 1500), 1);
+  }
+  ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf));
+  char expect[64];
+  snprintf(expect, sizeof(expect), "\"frames_dropped\":%d", feeds - (int)video_limit);
+  assert(strstr(status_buf, expect) != NULL);
+  assert(strstr(status_buf, "\"frames_sent\":0") != NULL);
+
+  ps4_rtmp_bridge_stop();
+  ps4_rtmp_bridge_set_bitrate_kbps(0);
 }
 
 static void test_startup_notifications(void) {
@@ -580,6 +660,7 @@ int run_rtmp_tests(void) {
   test_rtmp_loopback();
   test_rtmps_loopback();
   test_rtmp_bridge_standby_and_av();
+  test_rtmp_bridge_ring_backpressure();
   test_startup_notifications();
   return 0;
 }

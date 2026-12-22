@@ -271,6 +271,7 @@ int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
                                 int fps,
                                 int audio_rate,
                                 int audio_channels,
+                                int video_bitrate_kbps,
                                 const void *trust_anchors,
                                 size_t trust_anchor_count) {
   memset(ctx, 0, sizeof(*ctx));
@@ -396,7 +397,14 @@ int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
   ps4_amf0_init(&a, cmd, sizeof(cmd));
   ps4_amf0_put_string(&a, "@setDataFrame");
   ps4_amf0_put_string(&a, "onMetaData");
-  ps4_amf0_put_ecma_array_start(&a, audio_rate > 0 ? 7 : 4);
+  uint32_t meta_count = 4;
+  if (video_bitrate_kbps > 0) {
+    meta_count++;
+  }
+  if (audio_rate > 0) {
+    meta_count += 4;
+  }
+  ps4_amf0_put_ecma_array_start(&a, meta_count);
   ps4_amf0_put_prop_key(&a, "width");
   ps4_amf0_put_number(&a, (double)width);
   ps4_amf0_put_prop_key(&a, "height");
@@ -405,11 +413,17 @@ int ps4_rtmp_connect_with_trust(ps4_rtmp_t *ctx,
   ps4_amf0_put_number(&a, (double)fps);
   ps4_amf0_put_prop_key(&a, "videocodecid");
   ps4_amf0_put_number(&a, 7.0);
+  if (video_bitrate_kbps > 0) {
+    ps4_amf0_put_prop_key(&a, "videodatarate");
+    ps4_amf0_put_number(&a, (double)video_bitrate_kbps);
+  }
   if (audio_rate > 0) {
     ps4_amf0_put_prop_key(&a, "audiocodecid");
     ps4_amf0_put_number(&a, 10.0);
     ps4_amf0_put_prop_key(&a, "audiosamplerate");
     ps4_amf0_put_number(&a, (double)audio_rate);
+    ps4_amf0_put_prop_key(&a, "audiodatarate");
+    ps4_amf0_put_number(&a, 128.0);
     ps4_amf0_put_prop_key(&a, "stereo");
     ps4_amf0_put_bool(&a, audio_channels >= 2);
   }
@@ -429,7 +443,8 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
                      int height,
                      int fps,
                      int audio_rate,
-                     int audio_channels) {
+                     int audio_channels,
+                     int video_bitrate_kbps) {
   return ps4_rtmp_connect_with_trust(ctx,
                                      rtmp_url,
                                      width,
@@ -437,6 +452,7 @@ int ps4_rtmp_connect(ps4_rtmp_t *ctx,
                                      fps,
                                      audio_rate,
                                      audio_channels,
+                                     video_bitrate_kbps,
                                      NULL,
                                      0);
 }

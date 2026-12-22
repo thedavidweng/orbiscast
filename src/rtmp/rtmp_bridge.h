@@ -4,8 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define PS4_RTMP_RING_SLOTS 128
+#define PS4_RTMP_RING_AUDIO_RESERVE 16
+#define PS4_RTMP_RING_MAX_BYTES (4 * 1024 * 1024)
+
+int ps4_rtmp_ring_video_full(size_t count, size_t ring_bytes, size_t len);
+int ps4_rtmp_ring_audio_full(size_t count);
+
 int ps4_rtmp_bridge_set_config(const char *url);
 int ps4_rtmp_bridge_has_config(void);
+void ps4_rtmp_bridge_set_bitrate_kbps(int kbps);
 int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int audio_rate, int audio_channels);
 void ps4_rtmp_bridge_set_sps_pps(const uint8_t *sps, size_t sps_len, const uint8_t *pps, size_t pps_len);
 void ps4_rtmp_bridge_stop(void);
