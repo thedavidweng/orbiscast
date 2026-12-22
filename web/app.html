@@ -103,7 +103,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
-  var PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', 'Facebook Live':'rtmps://live-api-s.facebook.com:443/rtmp/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/'};
+  var PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', 'Facebook Live':'rtmps://live-api-s.facebook.com:443/rtmp/', Restream:'rtmp://live.restream.io/live/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/'};
   var ICONS = {
     Broadcast:'M4 12a8 8 0 0 1 16 0 M7.5 12a4.5 4.5 0 0 1 9 0 M12 12v8 M12 12h.01',
     Destination:'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z M12 8a2 2 0 1 0 0 4a2 2 0 0 0 0-4',
@@ -267,7 +267,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   function keyItem(name, label){
     var set = settings.dest === name && !settings.twitch && !settings.youtube;
     return {l:label || name, s: set ? 'Selected · key saved on console' : 'Enter your ' + name + ' stream key', v: set ? 'Selected' : '', input:'password', placeholder:name + ' stream key',
-      submit:function(v){ return post('/rtmp/config', PRESETS[name] + v).then(function(j){ if(!j.ok){ note('That key wasn\'t accepted.'); return; } return setDest(name).then(function(ok){ note(ok ? name + ' key saved on the console.' : 'Couldn\'t save settings on the console.'); }); }); }};
+      submit:function(v){ var url = /^rtmps?:\/\//.test(v) ? v : PRESETS[name] + v.replace(/^\/+/, ''); return post('/rtmp/config', url).then(function(j){ if(!j.ok){ note('That key wasn\'t accepted.'); return; } return setDest(name).then(function(ok){ note(ok ? name + ' key saved on the console.' : 'Couldn\'t save settings on the console.'); }); }); }};
   }
 
   function signInItem(name){
@@ -299,7 +299,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       [ {l: s.active ? 'End broadcast' : 'Go live', s: s.active ? (live ? 'Live on ' + liveDest + ' for ' + clock(s.uptime_s) : 'Connecting…') : s.standby ? 'Paused while Remote Play is connected' : s.configured ? 'Streams to ' + (settings.dest || 'your RTMP server') : 'Choose a destination first', off: !s.active && (!s.configured || s.standby), run:function(){ return (s.active ? post('/rtmp/stop') : post('/rtmp/start')).then(function(j){ if(!s.active && !j.ok) note(startError(j)); }); }},
         {l:'Health', s: live ? (s.kbps / 1000).toFixed(1) + ' Mbps upload · ' + (s.frames_dropped || 0) + ' dropped frames' + (total ? ' (' + (100 * s.frames_dropped / total).toFixed(2) + '%)' : '') : (cfg.height ? cfg.height + 'p' + Math.round(cfg.fps || 60) + ' capture ready' : 'Waiting for capture')},
         {l:'Reconnect automatically', s:'Retries when the network drops', v: s.reconnects ? s.reconnects + ' so far' : 'On'} ],
-      [ signInItem('Twitch'), signInItem('YouTube'), keyItem('Facebook Live'), keyItem('Bilibili'),
+      [ signInItem('Twitch'), signInItem('YouTube'), keyItem('Facebook Live'), keyItem('Restream'), keyItem('Bilibili'),
         {l:'Custom RTMP', s:'Enter a full rtmp:// or rtmps:// address with the key', v: settings.dest === 'Custom RTMP' ? 'Selected' : '', input:'text', placeholder:'rtmps://server/app/key',
           submit:function(v){ return post('/rtmp/config', v).then(function(j){ if(!j.ok){ note('That stream address isn\'t valid.'); return; } return setDest('Custom RTMP').then(function(ok){ note(ok ? 'Custom RTMP address saved on the console.' : 'Couldn\'t save settings on the console.'); }); }); }},
         keyItem('Twitch', 'Twitch stream key'), keyItem('YouTube', 'YouTube stream key') ],

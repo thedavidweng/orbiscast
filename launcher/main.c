@@ -1255,31 +1255,41 @@ int main(void) {
               snprintf(toast, sizeof(toast), "%s", ok ? "Signed out." : "Couldn't sign out.");
               toast_until = now + 4500;
               poller.wake_now = 1;
-            } else if (cur->action_id == ACT_KEY_FACEBOOK || cur->action_id == ACT_KEY_BILIBILI ||
-                       cur->action_id == ACT_KEY_CUSTOM || cur->action_id == ACT_KEY_TWITCH ||
-                       cur->action_id == ACT_KEY_YOUTUBE) {
+            } else if (cur->action_id == ACT_KEY_FACEBOOK || cur->action_id == ACT_KEY_RESTREAM ||
+                       cur->action_id == ACT_KEY_BILIBILI || cur->action_id == ACT_KEY_CUSTOM ||
+                       cur->action_id == ACT_KEY_TWITCH || cur->action_id == ACT_KEY_YOUTUBE) {
               char val[512] = "";
               const char *t = "Stream key";
               const char *ph = "Enter stream key";
               int is_pw = 1;
               if (cur->action_id == ACT_KEY_FACEBOOK) { t = "Facebook Live stream key"; ph = "Facebook Live stream key"; }
+              else if (cur->action_id == ACT_KEY_RESTREAM) { t = "Restream stream key"; ph = "Restream stream key"; }
               else if (cur->action_id == ACT_KEY_BILIBILI) { t = "Bilibili stream key"; ph = "Bilibili stream key"; }
               else if (cur->action_id == ACT_KEY_CUSTOM) { t = "Custom RTMP"; ph = "rtmps://server/app/key"; is_pw = 0; }
               else if (cur->action_id == ACT_KEY_TWITCH) { t = "Twitch stream key"; ph = "Twitch stream key"; }
               else { t = "YouTube stream key"; ph = "YouTube stream key"; }
               if (oc_ime_prompt(user_id, t, ph, is_pw, val, sizeof(val), ram_fb) == 1 && val[0]) {
                 char full[1024];
+                int has_scheme = (strncmp(val, "rtmp://", 7) == 0 || strncmp(val, "rtmps://", 8) == 0);
                 if (cur->action_id == ACT_KEY_FACEBOOK) {
-                  snprintf(full, sizeof(full), "rtmps://live-api-s.facebook.com:443/rtmp/%s", val);
+                  if (has_scheme) snprintf(full, sizeof(full), "%s", val);
+                  else snprintf(full, sizeof(full), "rtmps://live-api-s.facebook.com:443/rtmp/%s", val);
                   save_manual_dest((uint16_t)daemon_port, &poller, "Facebook Live", full, toast, sizeof(toast));
+                } else if (cur->action_id == ACT_KEY_RESTREAM) {
+                  if (has_scheme) snprintf(full, sizeof(full), "%s", val);
+                  else snprintf(full, sizeof(full), "rtmp://live.restream.io/live/%s", val);
+                  save_manual_dest((uint16_t)daemon_port, &poller, "Restream", full, toast, sizeof(toast));
                 } else if (cur->action_id == ACT_KEY_BILIBILI) {
-                  snprintf(full, sizeof(full), "rtmp://live-push.bilivideo.com/live-bvc/%s", val);
+                  if (has_scheme) snprintf(full, sizeof(full), "%s", val);
+                  else snprintf(full, sizeof(full), "rtmp://live-push.bilivideo.com/live-bvc/%s", val);
                   save_manual_dest((uint16_t)daemon_port, &poller, "Bilibili", full, toast, sizeof(toast));
                 } else if (cur->action_id == ACT_KEY_TWITCH) {
-                  snprintf(full, sizeof(full), "rtmp://ingest.global-contribute.live-video.net/app/%s", val);
+                  if (has_scheme) snprintf(full, sizeof(full), "%s", val);
+                  else snprintf(full, sizeof(full), "rtmp://ingest.global-contribute.live-video.net/app/%s", val);
                   save_manual_dest((uint16_t)daemon_port, &poller, "Twitch", full, toast, sizeof(toast));
                 } else if (cur->action_id == ACT_KEY_YOUTUBE) {
-                  snprintf(full, sizeof(full), "rtmp://a.rtmp.youtube.com/live2/%s", val);
+                  if (has_scheme) snprintf(full, sizeof(full), "%s", val);
+                  else snprintf(full, sizeof(full), "rtmp://a.rtmp.youtube.com/live2/%s", val);
                   save_manual_dest((uint16_t)daemon_port, &poller, "YouTube", full, toast, sizeof(toast));
                 } else {
                   save_manual_dest((uint16_t)daemon_port, &poller, "Custom RTMP", val, toast, sizeof(toast));

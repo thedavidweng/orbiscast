@@ -35,8 +35,8 @@ body>main{display:none!important}
 #oc label.field{display:flex;flex-direction:column;gap:6px;color:var(--oc-muted);font-size:13px}
 #oc input[type=text],#oc input[type=password],#oc select{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--oc-line2);background:var(--oc-bg);color:var(--oc-text);font-size:14px;min-width:0}
 #oc input::placeholder{color:var(--oc-faint)}
-#oc .seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-#oc .seg button{height:36px;padding:0 4px;border-radius:9px;border:1px solid var(--oc-line2);background:transparent;color:var(--oc-soft);cursor:pointer;font-size:12.5px}
+#oc .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#oc .seg button{height:36px;padding:0 6px;border-radius:9px;border:1px solid var(--oc-line2);background:transparent;color:var(--oc-soft);cursor:pointer;font-size:13px}
 #oc .seg button[aria-pressed=true]{background:var(--oc-text);border-color:var(--oc-text);color:var(--oc-bg);font-weight:600}
 #oc .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 #oc .stat{padding:14px 16px;border-radius:14px;background:var(--oc-card);border:1px solid var(--oc-line)}
@@ -143,6 +143,7 @@ body>main{display:none!important}
           <button type="button" data-dest="Twitch" aria-pressed="true">Twitch</button>
           <button type="button" data-dest="YouTube" aria-pressed="false">YouTube</button>
           <button type="button" data-dest="Facebook" aria-pressed="false">Facebook</button>
+          <button type="button" data-dest="Restream" aria-pressed="false">Restream</button>
           <button type="button" data-dest="Bilibili" aria-pressed="false">Bilibili</button>
           <button type="button" data-dest="Custom" aria-pressed="false">Custom</button>
         </div>
@@ -198,7 +199,11 @@ body>main{display:none!important}
 (function(){
   const $ = id => document.getElementById(id);
   const root = $('oc');
-  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Facebook:'rtmps://live-api-s.facebook.com:443/rtmp/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
+  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Facebook:'rtmps://live-api-s.facebook.com:443/rtmp/', Restream:'rtmp://live.restream.io/live/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
+  const KEY_HELP = {
+    Facebook:{href:'https://www.facebook.com/live/producer', text:'Get your stream key in Facebook Live Producer'},
+    Restream:{href:'https://restream.io/settings/streaming-setup', text:'Get your stream key in Restream'}
+  };
   let settings = {}, status = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false;
 
   function toast(text){
@@ -277,7 +282,9 @@ body>main{display:none!important}
     $('oc-login').textContent = 'Sign in with ' + pick;
     $('oc-key-form').hidden = oauth && !keyMode;
     $('oc-server-field').hidden = pick !== 'Custom';
-    $('oc-key-help').hidden = pick !== 'Facebook';
+    const help = KEY_HELP[pick];
+    $('oc-key-help').hidden = !help;
+    if(help){ $('oc-key-help').href = help.href; $('oc-key-help').textContent = help.text; }
   }
 
   async function refresh(){

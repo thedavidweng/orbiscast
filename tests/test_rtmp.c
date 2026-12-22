@@ -48,6 +48,13 @@ static void test_url_parse(void) {
   assert(strcmp(u.app, "rtmp") == 0);
   assert(strcmp(u.stream_key, "12345?s_bl=1&s_ps=1&a=test") == 0);
 
+  assert(ps4_rtmp_parse_url("rtmp://live.restream.io/live/re_12345_test", &u) == 0);
+  assert(u.use_tls == 0);
+  assert(strcmp(u.host, "live.restream.io") == 0);
+  assert(u.port == 1935);
+  assert(strcmp(u.app, "live") == 0);
+  assert(strcmp(u.stream_key, "re_12345_test") == 0);
+
   char long_key[321];
   memset(long_key, 'a', 320);
   long_key[320] = '\0';

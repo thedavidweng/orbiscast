@@ -54,6 +54,7 @@ enum {
   ACT_KEY_TWITCH = 9,
   ACT_KEY_YOUTUBE = 10,
   ACT_KEY_FACEBOOK = 11,
+  ACT_KEY_RESTREAM = 12,
 };
 
 #define OC_CAT_COUNT 6
@@ -173,6 +174,15 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     snprintf(rows[n].val, sizeof(rows[n].val), "%s", fb_sel ? "Selected" : "");
     rows[n].disabled = 0;
     rows[n].action_id = ACT_KEY_FACEBOOK;
+    n++;
+
+    int rs_sel = (no_acct && strcmp(st->dest, "Restream") == 0);
+    snprintf(rows[n].title, sizeof(rows[n].title), "Restream");
+    snprintf(rows[n].sub, sizeof(rows[n].sub),
+             rs_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Restream stream key");
+    snprintf(rows[n].val, sizeof(rows[n].val), "%s", rs_sel ? "Selected" : "");
+    rows[n].disabled = 0;
+    rows[n].action_id = ACT_KEY_RESTREAM;
     n++;
 
     int bili_sel = (no_acct && strcmp(st->dest, "Bilibili") == 0);

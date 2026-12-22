@@ -683,6 +683,9 @@ static const char *infer_live_service(const char *host) {
   if (strstr(host, "facebook.com")) {
     return "Facebook Live";
   }
+  if (strstr(host, "restream.io")) {
+    return "Restream";
+  }
   if (strstr(host, "bilivideo.com") || strstr(host, "bilibili.com")) {
     return "Bilibili";
   }
