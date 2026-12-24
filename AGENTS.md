@@ -18,7 +18,7 @@
 mise run gate
 ```
 
-The gate compiles and runs C11 host tests, checks C syntax and formatting invariants, and validates the agent-entrypoint layout.
+The gate compiles and runs C11 host tests, runs `ps5/capture.c` against a fake Avcap2 (`tests/test_ps5_capture.c`), checks C syntax and formatting invariants, and validates the agent-entrypoint layout.
 
 ## Testing on a console
 
