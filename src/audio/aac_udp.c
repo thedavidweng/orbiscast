@@ -30,6 +30,7 @@ static struct {
 #ifdef ORBISCAST_HAS_VO_AACENC
   VO_AUDIO_CODECAPI api;
   VO_HANDLE handle;
+  VO_MEM_OPERATOR memop; /* the encoder keeps a pointer to it until Uninit */
   int enc_ready;
 #endif
 } audio_srv = {
@@ -42,20 +43,18 @@ static void enc_ensure_locked(void) {
   if (audio_srv.enc_ready) {
     return;
   }
-  VO_MEM_OPERATOR memop;
   VO_CODEC_INIT_USERDATA user_data;
   memset(&audio_srv.api, 0, sizeof(audio_srv.api));
-  memset(&memop, 0, sizeof(memop));
   memset(&user_data, 0, sizeof(user_data));
 
   voGetAACEncAPI(&audio_srv.api);
-  memop.Alloc = cmnMemAlloc;
-  memop.Copy = cmnMemCopy;
-  memop.Free = cmnMemFree;
-  memop.Set = cmnMemSet;
-  memop.Check = cmnMemCheck;
+  audio_srv.memop.Alloc = cmnMemAlloc;
+  audio_srv.memop.Copy = cmnMemCopy;
+  audio_srv.memop.Free = cmnMemFree;
+  audio_srv.memop.Set = cmnMemSet;
+  audio_srv.memop.Check = cmnMemCheck;
   user_data.memflag = VO_IMF_USERMEMOPERATOR;
-  user_data.memData = &memop;
+  user_data.memData = &audio_srv.memop;
 
   if (audio_srv.api.Init(&audio_srv.handle, VO_AUDIO_CodingAAC, &user_data) != VO_ERR_NONE) {
     return;
