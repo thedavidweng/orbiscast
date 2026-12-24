@@ -527,7 +527,7 @@ static void test_rtmp_bridge_standby_and_av(void) {
   uint8_t aac[32];
   memset(aac, 0x55, sizeof(aac));
   ps4_rtmp_bridge_feed_video(idr, sizeof(idr), 90000, 1);
-  ps4_rtmp_bridge_feed_aac(aac, sizeof(aac), 0);
+  ps4_rtmp_bridge_feed_aac(aac, sizeof(aac));
 
   float ps5_pcm[2048];
   for (size_t i = 0; i < 2048; i++) {
@@ -616,6 +616,30 @@ static void test_rtmp_bridge_ring_backpressure(void) {
   ps4_rtmp_bridge_set_bitrate_kbps(0);
 }
 
+static void test_media_time(void) {
+  /* A source that calls 59.94 fps 60 fps stays next to the wall clock for an hour. */
+  uint64_t media = 0;
+  uint64_t wall = 0;
+  for (int i = 0; i < 215784; i++) {
+    uint64_t previous = media;
+    wall += 16683;
+    media = ps4_rtmp_media_time(media, 16667, wall);
+    assert(media > previous);
+    assert(media + 5000 > wall && wall + 5000 > media);
+  }
+  /* Capture reopens: two seconds without frames, then source time starts over. */
+  wall += 2000000;
+  media = ps4_rtmp_media_time(media, -5000000, wall);
+  assert(media == wall);
+  /* Two frames arriving at once keep their spacing, frames without a step still move on. */
+  uint64_t first = media;
+  media = ps4_rtmp_media_time(media, 16667, wall);
+  assert(media - first > 16000);
+  first = media;
+  media = ps4_rtmp_media_time(media, 0, wall);
+  assert(media == first + 1000);
+}
+
 static void test_startup_notifications(void) {
   char buf[256];
 
@@ -660,6 +684,7 @@ static void test_startup_notifications(void) {
 int run_rtmp_tests(void) {
   test_url_parse();
   test_amf0_and_flv();
+  test_media_time();
   test_rtmp_loopback();
   test_rtmps_loopback();
   test_rtmp_bridge_standby_and_av();

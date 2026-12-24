@@ -103,7 +103,7 @@ static void feed_s16le_bytes(const uint8_t *pcm, size_t len) {
         audio_srv.api.SetInputData(audio_srv.handle, &in_buf);
         if (audio_srv.api.GetOutputData(audio_srv.handle, &out_buf, &out_info) == VO_ERR_NONE &&
             out_buf.Length > 0) {
-          ps4_rtmp_bridge_feed_aac(aac_out, (size_t)out_buf.Length, 0);
+          ps4_rtmp_bridge_feed_aac(aac_out, (size_t)out_buf.Length);
         }
       }
 #endif
