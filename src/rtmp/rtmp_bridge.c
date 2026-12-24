@@ -552,6 +552,10 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
   ps4_rtmp_bridge_stop();
 
   pthread_mutex_lock(&bridge.lock);
+  if (bridge.standby || bridge.active) {
+    pthread_mutex_unlock(&bridge.lock);
+    return -1;
+  }
   snprintf(bridge.url, sizeof(bridge.url), "%s", target);
   bridge.width = width > 0 ? width : 1280;
   bridge.height = height > 0 ? height : 720;
@@ -592,7 +596,7 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
 
 void ps4_rtmp_bridge_stop(void) {
   pthread_mutex_lock(&bridge.lock);
-  if (!bridge.active) {
+  if (!bridge.active || bridge.stopping) {
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
@@ -692,6 +696,7 @@ void ps4_rtmp_bridge_set_standby(int standby) {
   bridge.standby = next;
   pthread_mutex_unlock(&bridge.lock);
   if (next && !prev) {
+    ps4_rtmp_bridge_stop();
     ps4_rtmp_bridge_notify("OrbisCast · Paused for Remote Play. Resumes when it disconnects.");
   } else if (!next && prev) {
     ps4_rtmp_bridge_notify("OrbisCast · Remote Play ended. Capture resumed.");

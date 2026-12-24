@@ -546,7 +546,10 @@ static void test_rtmp_bridge_standby_and_av(void) {
   assert(strstr(status_buf, "\"frames_sent\":1") != NULL);
   assert(strstr(status_buf, "\"audio_sent\":1") != NULL);
 
-  ps4_rtmp_bridge_stop();
+  ps4_rtmp_bridge_set_standby(1);
+  assert(!ps4_rtmp_bridge_is_active());
+  assert(ps4_rtmp_bridge_start(url, 1280, 720, 60, 48000, 2) != 0);
+  ps4_rtmp_bridge_set_standby(0);
   ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf));
   assert(strstr(status_buf, "\"lan_ip\":\"") != NULL);
   assert(strstr(status_buf, "\"lan_ip\":\"127.") == NULL);

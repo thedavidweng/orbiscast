@@ -1130,7 +1130,6 @@ m_read = """    if (rc < 0) {
 assert m_read in m
 m_read_fix = """    if ((uint32_t)rc == 0x80a70008u) {
       fprintf(log, "Avcap preempted by Remote Play (0x80a70008); entering standby\\n");
-      ps4_rtmp_bridge_stop();
       ps4_rtmp_bridge_set_standby(1);
       rp_standby = 1;
       needs_restart = 1;
