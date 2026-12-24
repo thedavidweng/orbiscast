@@ -1678,7 +1678,7 @@ m = m.replace(
 open(main_path, "w", encoding="utf-8").write(m)
 PY
 
-tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
+COPYFILE_DISABLE=1 tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
   set -euo pipefail
   docker run --rm -v /tmp/orbiscast-rel:/work ps4-stream-builder:latest bash -c 'rm -rf /work/* && chmod 777 /work' 2>/dev/null || mkdir -p /tmp/orbiscast-rel
   tar -xzf - -C /tmp/orbiscast-rel
