@@ -200,7 +200,7 @@ body>main{display:none!important}
         <div class="row"><input type="text" id="oc-chat-in" placeholder="Send a message" style="flex:1"><button class="btn primary" id="oc-chat-send">Send</button></div>
       </div>
 
-      <div class="card stack small">
+      <div class="card stack small" id="oc-shortcuts" hidden>
         <h3 class="muted" style="font-size:13px">On the controller</h3>
         <div class="row"><kbd>L1 + R1 + Touchpad</kbd>Open the quick menu in a game</div>
         <div class="row"><kbd>L1 + R1 + L3</kbd>Go live or end the broadcast</div>
@@ -290,7 +290,7 @@ body>main{display:none!important}
   async function loadConfig(){
     try{
       const r = await fetch('/config.json', {cache:'no-store'});
-      if(r.ok){ cfg = await r.json(); renderQuality(); }
+      if(r.ok){ cfg = await r.json(); renderQuality(); $('oc-shortcuts').hidden = cfg.platform !== 'PS4'; }
     }catch(e){}
   }
 
