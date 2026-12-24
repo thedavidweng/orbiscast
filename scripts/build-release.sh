@@ -37,7 +37,7 @@ cp "$ROOT"/src/audio/*.h "$ROOT"/src/audio/*.c "$TMP_STAGE/payload/src/ps4_strea
 cp -R "$ROOT/third_party/bearssl" "$TMP_STAGE/third_party/"
 cp "$ROOT/scripts/build-bearssl.sh" "$TMP_STAGE/scripts/"
 sed -i.bak 's|\.\./rtmp/rtmp_bridge\.h|rtmp_bridge.h|g' "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c" && rm -f "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c.bak"
-cp "$ROOT/plugin/orbiscast_audio_tap.c" "$TMP_STAGE/plugin/"
+cp "$ROOT/src/audio/tap_ports.h" "$ROOT/plugin/orbiscast_audio_tap.c" "$TMP_STAGE/plugin/"
 cp "$ROOT/launcher/main.c" "$ROOT/launcher/xmb_gfx.h" "$ROOT/launcher/xmb_ui.h" "$ROOT/launcher/stb_truetype.h" "$TMP_STAGE/launcher/"
 cp "$ROOT/assets/icon0.png" "$ROOT/assets/pic1.png" "$ROOT/assets/fonts/inter-regular.ttf" "$ROOT/assets/fonts/inter-semibold.ttf" "$TMP_STAGE/assets/"
 

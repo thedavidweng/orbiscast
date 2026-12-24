@@ -1,4 +1,5 @@
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
@@ -172,25 +173,32 @@ static void write_enter_assign_file(int enter_cross) {
   }
 }
 
-static void register_goldhen_plugin(void) {
+static int register_goldhen_plugin(void) {
   const char *ini = "/data/GoldHEN/plugins.ini";
   const char *entry = "/data/GoldHEN/plugins/orbiscast_audio_tap.prx";
   FILE *f = fopen(ini, "r");
   if (f) {
     char line[512];
+    int disabled = 0;
     while (fgets(line, sizeof(line), f)) {
-      if (strstr(line, "orbiscast_audio_tap.prx")) {
-        fclose(f);
-        return;
+      if (strstr(line, entry)) {
+        char *path = line + strspn(line, " \t");
+        if (*path == '#' || *path == ';') disabled = 1;
+        size_t len = strlen(entry);
+        int active = strncmp(path, entry, len) == 0 && !path[len + strspn(path + len, " \t\r\n")];
+        if (active) return fclose(f);
       }
     }
-    fclose(f);
+    int failed = ferror(f);
+    if (fclose(f) || failed) return -1;
+    if (disabled) return 1;
+  } else if (errno != ENOENT) {
+    return -1;
   }
   f = fopen(ini, "a");
-  if (f) {
-    fprintf(f, "\n[default]\n%s\n", entry);
-    fclose(f);
-  }
+  if (!f) return -1;
+  int written = fprintf(f, "\n[default]\n%s\n", entry);
+  return fclose(f) || written < 0 ? -1 : 0;
 }
 
 static int http_request(uint16_t port, const char *method, const char *path, char *body, size_t body_cap) {
@@ -1020,8 +1028,13 @@ int main(void) {
   copy_file("/app0/oc_app.html", "/data/orbiscast/web/app.html");
   copy_file("/app0/oc_overlay.html", "/data/orbiscast/web/overlay.html");
   copy_file("/app0/oc_oauth.js", "/data/orbiscast/web/oauth.js");
-  copy_file("/app0/orbiscast_audio_tap.prx", "/data/GoldHEN/plugins/orbiscast_audio_tap.prx");
-  register_goldhen_plugin();
+  int audio_install = copy_file("/app0/orbiscast_audio_tap.prx", "/data/GoldHEN/plugins/orbiscast_audio_tap.prx");
+  if (!audio_install) audio_install = register_goldhen_plugin();
+  if (audio_install > 0) {
+    send_launcher_notify("Game audio is disabled in GoldHEN plugins.ini.");
+  } else if (audio_install < 0) {
+    send_launcher_notify("Game audio plugin installation failed. Check GoldHEN storage and reopen OrbisCast.");
+  }
   copy_file("/app0/orbiscast-daemon.elf", "/data/orbiscast/orbiscast-daemon.elf");
 
   struct stat prob_before;

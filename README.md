@@ -55,6 +55,9 @@ PS5 support is experimental.
 1. Download `OrbisCast-v<VERSION>.pkg` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases).
 2. Copy it to your PS4 and install it.
 3. Open **OrbisCast** from the home screen.
+4. For game audio, enable **Plugin Loader** in GoldHEN and launch the game after opening OrbisCast. If the game was already running, close and reopen the game.
+
+If Web Studio shows **Not detected**, check the latest game session in `/data/GoldHEN/orbiscast_plugin.log`. Look for `load:`, `audio: open`, `audio: streaming=1` and a successful UDP send. If a game crashes on launch, close the game, comment out the OrbisCast plugin line in `/data/GoldHEN/plugins.ini` with `;`, then relaunch the game to isolate the plugin. This disables game audio and controller shortcuts. Remove the comment to restore them.
 
 If OrbisCast says it couldn't start, turn on **BinLoader Server** (labeled **Payload Loader** in some GoldHEN versions) in GoldHEN Settings and open it again.
 
@@ -148,7 +151,7 @@ OrbisCast uses PS4-style `XX.YY` versions everywhere rather than semver: GitHub 
 - **Remote Play (Chiaki-ng)**: OrbisCast captures through the same hardware encoder as `SceRemotePlay`, and drives it from inside that process. When a Remote Play client connects (`0x80a70008`), OrbisCast pauses the broadcast and waits in **Standby** with Web Studio still up, then resumes once Remote Play disconnects. OrbisCast does not start while a Remote Play session is already connected; disconnect it first.
 - **The daemon runs until the console powers off.** Stopping it tears down the capture inside `SceRemotePlay` and has left Remote Play crashing until a reboot, so OrbisCast offers no way to stop it. Don't kill the payload by other means.
 - **GoldHEN BinLoader (`9090`)**: Avoid empty TCP port-scans against port `9090` — GoldHEN's BinLoader exits on a 0-byte connection until toggled in GoldHEN Server Settings.
-- **Game Audio Tap (`orbiscast_audio_tap.prx`)**: Only activates inside retail game titles (`CUSA`/`PCAS`/`PCJS`/`PLJS`/`PLJM`/`PLAS`/`PCKS`/`PLKS`), skipping `NPXS*` system apps and homebrew; supports 2ch/8ch `s16` and `float` PCM via both `sceAudioOutOutput` and `sceAudioOutOutputs`, and resolves `libSceNet` dynamically at runtime. Requires GoldHEN **Plugin Loader** enabled.
+- **Game Audio Tap (`orbiscast_audio_tap.prx`)**: Accepts title IDs with four uppercase letters and five digits, excluding system apps (`NPXS*`) and OrbisCast itself; supports 2ch/8ch `s16` and `float` PCM via both `sceAudioOutOutput` and `sceAudioOutOutputs`, and resolves `libSceNet` dynamically at runtime. Requires GoldHEN **Plugin Loader** enabled.
 
 ---
 
