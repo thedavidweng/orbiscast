@@ -699,13 +699,14 @@ void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len) {
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
+  /* A dropped frame still takes its time. */
+  int64_t step_us = (int64_t)AAC_FRAME_SAMPLES * 1000000 / bridge.audio_rate;
+  bridge.audio_us = ps4_rtmp_media_time(bridge.audio_us, step_us, mono_us() - bridge.media_origin_us);
   if (ps4_rtmp_ring_audio_full(bridge.count)) {
     bridge.frames_dropped++;
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
-  int64_t step_us = (int64_t)AAC_FRAME_SAMPLES * 1000000 / bridge.audio_rate;
-  bridge.audio_us = ps4_rtmp_media_time(bridge.audio_us, step_us, mono_us() - bridge.media_origin_us);
   enqueue_locked(aac_raw, len, (uint32_t)(bridge.audio_us / 1000u), 1, 0);
   pthread_mutex_unlock(&bridge.lock);
 }
