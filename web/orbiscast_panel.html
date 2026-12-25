@@ -386,7 +386,7 @@ body>main{display:none!important}
       const sr = await fetch('/status.json', {cache:'no-store'});
       if(sr.ok){ const sj = await sr.json(); recActive = !!sj.recording; }
     }catch(e){}
-    if(cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing){ await loadConfig(); }
+    if(!cfg.platform || cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing){ await loadConfig(); }
     render();
     const msg = $('message').textContent, lat = $('latency').textContent;
     $('oc-latency').textContent = lat && msg.indexOf('Live from') === 0 ? 'Preview delay ' + lat.replace(/^\D*/, '') : msg;
