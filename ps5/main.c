@@ -50,6 +50,8 @@ typedef enum { CHANGE_NONE, CHANGE_HEIGHT, CHANGE_FPS, CHANGE_BITRATE } change_t
 static volatile sig_atomic_t terminated;
 static FILE *log_file;
 static uint32_t firmware;
+static uint64_t last_capture_ms; /* a reopened capture may still deliver nothing */
+static int loss_notified;
 
 static uint64_t now_ms(void) {
   struct timespec t;
@@ -271,10 +273,11 @@ static void quality_change_failed(change_t change) {
 
 /* Publishes frames until the capture ends, the payload quits or another quality is requested in *next. */
 static change_t pump_video(uint8_t *frame, quality_t *next) {
-  uint64_t last_frame = now_ms();
+  uint64_t idle_since = now_ms();
   while (!should_quit()) {
     change_t change = take_quality_change(next);
     if (change != CHANGE_NONE) {
+      (void)pbs_h264_take_restart_request(); /* the reopen for the change covers it */
       return change;
     }
     if (pbs_h264_take_restart_request()) {
@@ -292,8 +295,12 @@ static change_t pump_video(uint8_t *frame, quality_t *next) {
       pbs_h264_publish(frame, (size_t)size, pts90k);
     }
     if (size != CAPTURE_EMPTY) {
-      last_frame = now_ms();
-    } else if (now_ms() - last_frame > NO_FRAME_MS) {
+      idle_since = last_capture_ms = now_ms();
+      if (loss_notified) {
+        loss_notified = 0;
+        notify_ready();
+      }
+    } else if (now_ms() - idle_since > NO_FRAME_MS) {
       capture_log("no frame for %u ms", NO_FRAME_MS);
       return CHANGE_NONE;
     }
@@ -316,6 +323,14 @@ static int start_server(const quality_t *q, const capture_headers_t *headers) {
                                        headers->pps_len);
 }
 
+static void end_broadcast_if_lost(capture_result_t failed) {
+  if (now_ms() - last_capture_ms >= LOST_LIMIT_MS && !loss_notified) {
+    ps4_rtmp_bridge_stop();
+    notify_failure(failed);
+    loss_notified = 1;
+  }
+}
+
 static void run(uint8_t *frame) {
   quality_t quality = {1080, PS4_CAPTURE_FPS_DEFAULT, PS4_CAPTURE_BITRATE_DEFAULT_PS5_KBPS};
   quality_t saved;
@@ -327,8 +342,7 @@ static void run(uint8_t *frame) {
   quality_t working = quality;
   change_t change = CHANGE_NONE;
   int ready = 0;
-  int failure_notified = 0;
-  uint64_t lost_since = now_ms();
+  last_capture_ms = now_ms();
 
   pbs_h264_enable_profile_mask(PROFILE_720_AND_1080);
   pbs_h264_enable_fps(1);
@@ -345,16 +359,12 @@ static void run(uint8_t *frame) {
         quality = working;
         continue;
       }
-      uint64_t lost_ms = now_ms() - lost_since;
+      uint64_t lost_ms = now_ms() - last_capture_ms;
       if (stuck || (!ready && lost_ms >= FIRST_OPEN_LIMIT_MS)) {
         notify_failure(opened);
         return;
       }
-      if (lost_ms >= LOST_LIMIT_MS && !failure_notified) {
-        ps4_rtmp_bridge_stop();
-        notify_failure(opened);
-        failure_notified = 1;
-      }
+      end_broadcast_if_lost(opened);
       sleep_ms(lost_ms < 10000 ? REOPEN_FAST_MS : REOPEN_SLOW_MS);
       continue;
     }
@@ -368,23 +378,22 @@ static void run(uint8_t *frame) {
       ps4_capture_cfg_save_ex(CAPTURE_CFG, quality.height, quality.fps, quality.bitrate_kbps);
     }
     working = quality;
-    if (!ready || failure_notified) {
+    if (!ready) {
       notify_ready();
     }
     ready = 1;
-    failure_notified = 0;
 
     atomic_int stop_audio = 0;
     pthread_t audio;
     int audio_running = pthread_create(&audio, NULL, audio_main, &stop_audio) == 0;
     change = pump_video(frame, &quality);
-    lost_since = now_ms();
     atomic_store(&stop_audio, 1);
     if (audio_running) {
       pthread_join(audio, NULL);
     }
     capture_close();
     pbs_h264_discontinuity();
+    end_broadcast_if_lost((capture_result_t){.error = CAPTURE_ERR_CALL, .step = "ReadVideo"});
   }
 }
 
