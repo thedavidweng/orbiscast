@@ -50,6 +50,8 @@ python3 - "$TMP_STAGE/payload/src/common/http/server.c" \
           "$TMP_STAGE/payload/src/platform/ps4/system/layout.c" \
           "$TMP_STAGE/payload/src/platform/ps4/capture/remote.h" \
           "$TMP_STAGE/payload/src/platform/ps4/capture/remote.c" \
+          "$TMP_STAGE/payload/src/platform/ps4/capture/capture.c" \
+          "$TMP_STAGE/payload/src/platform/ps4/system/control.c" \
           "$TMP_STAGE/payload/web/h264.html" \
           "$ROOT/web/orbiscast_panel.html" \
           "$TMP_STAGE/payload/src/platform/ps4/main.c" \
@@ -65,7 +67,7 @@ import re
 import sys
 import urllib.parse
 
-srv_path, srv_h_path, profiles_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:19]
+srv_path, srv_h_path, profiles_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, cap_path, ctl_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:21]
 
 # 1. Inject OrbisCast RTMP panel into embedded Web UI
 html = open(html_path, "r", encoding="utf-8").read()
@@ -188,6 +190,8 @@ open(layout_path, "w", encoding="utf-8").write(lay)
 
 # 2c. Add in-place Avcap request re-acquisition over the existing worker thread
 # so Remote Play standby recovery never tears down or re-injects into SceRemotePlay.
+# The daemon's own Avcap reference outlives the Remote Play session, so only the
+# request is set again: another Init would leave a reference that nothing releases.
 rem_h = open(rem_h_path, "r", encoding="utf-8").read()
 rem_h_anchor = "int pbs_ps4_remote_status(unsigned char *status);"
 assert rem_h_anchor in rem_h
@@ -236,12 +240,9 @@ rem_c = rem_c.replace(rem_info_anchor, rem_set_bitrate + rem_info_anchor, 1)
 rem_c_anchor = "int pbs_ps4_remote_status(unsigned char *status) {"
 assert rem_c_anchor in rem_c
 rem_reacquire = """int pbs_ps4_remote_reacquire(void) {
-  if (!remote_ready() || !fn_init) return -1;
+  if (!remote_ready()) return -1;
   intptr_t fn_set = pbs_resolve_in(ctx.pid, "libSceAvcap.sprx", "sceVshAvcapSetStaticInfo");
   if (!fn_set) return -1;
-  long init_rc = pbs_inject_call_fast(&ctx, fn_init, (uint64_t[6]){0});
-  fprintf(report, "Standby reacquire Init -> %08lx\\n", (unsigned long)init_rc);
-  if (init_rc == PBS_CALL_TIMEOUT) return -1;
   uint32_t flags = 3;
   if (pbs_inject_write_at(&ctx, ctx.scratch + PBS_PS4R_STATIC_OFF, &flags, sizeof flags)) return -1;
   long set_rc = pbs_inject_call_fast(
@@ -255,6 +256,44 @@ rem_reacquire = """int pbs_ps4_remote_reacquire(void) {
 """
 rem_c = rem_c.replace(rem_c_anchor, rem_reacquire + rem_c_anchor, 1)
 open(rem_c_path, "w", encoding="utf-8").write(rem_c)
+
+# 2c2. Always release the Avcap reference taken inside SceRemotePlay. Upstream keeps
+# it when SetStaticInfo is refused or a Remote Play session is running, and Remote
+# Play then stays broken until the console restarts. Only a call that timed out
+# leaves its outcome unknown. tests/test_ps4_lifecycle.c covers these paths.
+ctl = open(ctl_path, "r", encoding="utf-8").read()
+for old, new in (
+    (
+        """    if (rc == LONG_MIN || (int32_t)rc < 0) {
+      /* The setter may already""",
+        """    if (rc != LONG_MIN && (int32_t)rc < 0) {
+      fprintf(log, "RemotePlay capture request refused\\n");
+      if (enable) goto done;
+      release_refused = 1;
+    }
+    if (rc == LONG_MIN) {
+      /* The setter may already""",
+    ),
+    ("  long rc = 0;\n  if ((enable &&", "  long rc = 0;\n  int release_refused = 0;\n  if ((enable &&"),
+    ("  result = 0;\n  if (!enable && initialized) {", "  result = release_refused ? -1 : 0;\n  if (!enable && initialized) {"),
+):
+    assert ctl.count(old) == 1
+    ctl = ctl.replace(old, new)
+open(ctl_path, "w", encoding="utf-8").write(ctl)
+
+cap = open(cap_path, "r", encoding="utf-8").read()
+cap_native = re.compile(
+    r"""      fprintf\(report, "WARNING: native RemotePlay became active before release.*?      return -1;\n""", re.S
+)
+assert len(cap_native.findall(cap)) == 1
+cap = cap_native.sub(
+    lambda _: """      /* The request now belongs to that session; the Init reference is still ours. */
+      fprintf(report, "Remote Play is active; keeping its capture request, releasing our reference\\n");
+      configured = 0;
+""",
+    cap,
+)
+open(cap_path, "w", encoding="utf-8").write(cap)
 
 # 2d. Add PS4 RemotePlay's low-resolution profiles while preserving the
 # PS5 default mask (15u) and its existing 720p..2160p feature mapping.
@@ -1573,6 +1612,8 @@ m = m.replace(
 
 open(main_path, "w", encoding="utf-8").write(m)
 PY
+
+"$ROOT/scripts/test-ps4-lifecycle.sh" "$TMP_STAGE/payload" "$PBS_SRC"
 
 COPYFILE_DISABLE=1 tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
   set -euo pipefail
