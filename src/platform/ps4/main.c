@@ -83,6 +83,8 @@ static int oc_check_console_shutdown(FILE *log) {
 #define PBS_PS4_DATA_ROOT "/data/pbs"
 /* Covers a viewer that reconnects, so it does not reopen the encoder. */
 #define IDLE_RELEASE_MS 5000u
+/* A new Remote Play session fails outright if the encoder is still taken when it opens it. */
+#define REMOTE_PLAY_CHECK_MS 100u
 #define PBS_PS4_CAPTURE_DIR PBS_PS4_DATA_ROOT "/ps4"
 /* FW11 ReadVideo(flags=0) can loop indefinitely on repeated positive event
  * wakeups with an empty producer ring. Native stop/close from another thread
@@ -392,6 +394,7 @@ capture_open:
   size_t min_packet = SIZE_MAX, max_packet = 0;
   uint64_t next_shutdown_check = began + 500;
   uint64_t last_wanted = began;
+  uint64_t next_remote_play_check = began;
   int idle = 0;
   while (pbs_h264_server_running() && !oc_shutdown_requested && (!deadline || milliseconds() < deadline)) {
     if (milliseconds() >= next_shutdown_check) {
@@ -400,6 +403,16 @@ capture_open:
       if (pbs_h264_server_wanted()) last_wanted = milliseconds();
       if (milliseconds() - last_wanted >= IDLE_RELEASE_MS) {
         idle = 1;
+        break;
+      }
+    }
+    if (milliseconds() >= next_remote_play_check) {
+      unsigned char native_rp = 0;
+      next_remote_play_check = milliseconds() + REMOTE_PLAY_CHECK_MS;
+      if (pbs_ps4_remoteplay_status(&native_rp) >= 0 && native_rp) {
+        fprintf(log, "Remote Play is starting; entering standby\n");
+        rc = PBS_PS4_BUSY;
+        rp_standby = needs_restart = 1;
         break;
       }
     }
@@ -641,8 +654,12 @@ wait: {
     int release_rc = pbs_ps4_release(rc == PBS_PS4_BUSY);
     acquired = 0;
     fprintf(log, "Release -> %08x\n", release_rc);
-    if (release_rc < 0)
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", release_rc, 0, "Avcap release failed while pausing capture");
+    if (release_rc < 0) {
+      /* Never take a second session on top of one that may be half released. */
+      pbs_problem_record(log, PBS_PROBLEM_FATAL, "release", release_rc, 0, "Avcap release failed while pausing capture");
+      status = 1;
+      goto cleanup;
+    }
   }
   if (rp_standby) ps4_rtmp_bridge_set_standby(1);
   pbs_h264_discontinuity();

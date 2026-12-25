@@ -18,7 +18,7 @@
 #include "platform/ps4/worker/remote.h"
 #include <sys/socket.h>
 
-#ifdef __ELF__
+#if defined(__ELF__) && defined(__clang__) /* minsize keeps it small enough for a code cave */
 #define PBS_WORKER_ASM_SECTION \
   __attribute__((section("pbs_worker_remote"), noinline, used, minsize))
 #else /* Host tests run the loop in place. */
