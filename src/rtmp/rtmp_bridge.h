@@ -18,7 +18,9 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
 void ps4_rtmp_bridge_set_sps_pps(const uint8_t *sps, size_t sps_len, const uint8_t *pps, size_t pps_len);
 void ps4_rtmp_bridge_stop(void);
 void ps4_rtmp_bridge_feed_video(const uint8_t *annexb, size_t len, uint32_t pts90k, int is_key);
-void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len, uint32_t ts_ms);
+void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len);
+/* Next media time: last_us plus the source's own step, kept close to the wall clock now_us. */
+uint64_t ps4_rtmp_media_time(uint64_t last_us, int64_t step_us, uint64_t now_us);
 void ps4_rtmp_bridge_set_standby(int standby);
 int ps4_rtmp_bridge_is_standby(void);
 typedef enum {
@@ -31,6 +33,8 @@ typedef enum {
 } oc_startup_err_t;
 
 void ps4_rtmp_bridge_notify(const char *msg);
+/* Empty string when the console has no network address. */
+void ps4_rtmp_bridge_lan_ip(char *out, size_t cap);
 size_t ps4_rtmp_bridge_format_ready(char *out, size_t cap, int port, int default_port);
 size_t ps4_rtmp_bridge_format_startup_error(char *out,
                                             size_t cap,

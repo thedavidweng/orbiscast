@@ -1,3 +1,4 @@
+#include "../src/audio/tap_ports.h"
 #include "../src/capture_quality.h"
 #include "../src/stream_target.h"
 
@@ -419,8 +420,27 @@ static void test_json_validate_object(void)
     assert(!ps4_json_validate_object("{}", 0));
 }
 
+static void test_tap_ports(void)
+{
+    static tap_ports_t ports;
+    assert(!tap_register(ports, (tap_port_t){1, 0, 1}));
+    assert(!tap_register(ports, (tap_port_t){1, 256, 8}));
+    for (int i = 1; i <= TAP_PORT_COUNT; i++)
+        assert(tap_register(ports, (tap_port_t){i, 2048, 7}));
+    assert(!tap_register(ports, (tap_port_t){99, 256, 1}));
+    tap_port_t port;
+    int slot = tap_index(ports, 1, NULL);
+    assert(slot >= 0);
+    ports[slot] = (tap_port_t){0};
+    assert(tap_index(ports, 1, NULL) < 0);
+    assert(tap_register(ports, (tap_port_t){1, 256, 1}));
+    assert(tap_index(ports, 1, &port) == slot && port.grain == 256);
+    assert(tap_index(ports, 2, &port) >= 0 && port.fmt == 7);
+}
+
 int main(void)
 {
+    test_tap_ports();
     assert(ps4_stream_target_supported("rtmp://<ingest-host>/live/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("rtmps://live-api-s.facebook.com:443/rtmp/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("http://<PS4_IP>:8080/stream"));

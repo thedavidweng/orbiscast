@@ -200,7 +200,7 @@ body>main{display:none!important}
         <div class="row"><input type="text" id="oc-chat-in" placeholder="Send a message" style="flex:1"><button class="btn primary" id="oc-chat-send">Send</button></div>
       </div>
 
-      <div class="card stack small">
+      <div class="card stack small" id="oc-shortcuts" hidden>
         <h3 class="muted" style="font-size:13px">On the controller</h3>
         <div class="row"><kbd>L1 + R1 + Touchpad</kbd>Open the quick menu in a game</div>
         <div class="row"><kbd>L1 + R1 + L3</kbd>Go live or end the broadcast</div>
@@ -290,7 +290,7 @@ body>main{display:none!important}
   async function loadConfig(){
     try{
       const r = await fetch('/config.json', {cache:'no-store'});
-      if(r.ok){ cfg = await r.json(); renderQuality(); }
+      if(r.ok){ cfg = await r.json(); renderQuality(); $('oc-shortcuts').hidden = cfg.platform !== 'PS4'; }
     }catch(e){}
   }
 
@@ -386,7 +386,7 @@ body>main{display:none!important}
       const sr = await fetch('/status.json', {cache:'no-store'});
       if(sr.ok){ const sj = await sr.json(); recActive = !!sj.recording; }
     }catch(e){}
-    if(cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing){ await loadConfig(); }
+    if(!cfg.platform || cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing){ await loadConfig(); }
     render();
     const msg = $('message').textContent, lat = $('latency').textContent;
     $('oc-latency').textContent = lat && msg.indexOf('Live from') === 0 ? 'Preview delay ' + lat.replace(/^\D*/, '') : msg;

@@ -28,7 +28,7 @@ PS5 support is experimental.
 
 **Under the hood**
 
-- Hardware H.264 video capture (`libSceAvcap` 360p/540p/720p on base/Slim PS4, plus 1080p on PS4 Pro via `sceKernelHasNeoMode`, at 30 or 60 fps; `Avcap2` 720p–2160p on PS5) with selectable bitrate presets (1.0–10.0 Mbps, defaulting to 4.5 Mbps on PS4 and 6.0 Mbps on PS5) persisted in `/data/orbiscast/capture.cfg`.
+- Hardware H.264 video capture (`libSceAvcap` 360p/540p/720p on base/Slim PS4, plus 1080p on PS4 Pro via `sceKernelHasNeoMode`, at 30 or 60 fps; `Avcap2` 720p/1080p on PS5) with selectable bitrate presets (1.0–10.0 Mbps, defaulting to 4.5 Mbps on PS4 and 6.0 Mbps on PS5) persisted in `/data/orbiscast/capture.cfg`.
 - 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
 - FLV over RTMP/RTMPS (TLS 1.2 via BearSSL) on its own thread with a 128-slot / 4 MiB A/V ring buffer, `onMetaData` bitrate reporting, and exponential-backoff reconnect.
 - Stream keys and the Twitch sign-in are stored on the console with mode `0600`. YouTube sign-in only reads the stream key and keeps no token.
@@ -44,7 +44,9 @@ PS5 support is experimental.
 | **PS4 FW 13.52** | **Startup Verified (`v01.02+`)** | Daemon startup confirmed on hardware (`v01.02+` linked with `ps4-payload-dev/sdk` `ec40489`); full RTMP stream and game-audio soak test pending |
 | **PS4 FW 6.72 / 11.00 / 14.00 / 14.02** | **Untested on OrbisCast** (upstream `PBS-Payload` verified) | Runtime kernel-layout discovery + exported `libSceAvcap` read path; 14.00/14.02 require `v01.01+` (`v01.00` shipped with SDK v0.9, which stops at 13.50) |
 | **PS4 FW 7.00–13.50 / 14.04** | **Experimental (Untested)** | Same runtime `kern_ptrace` / `ACMGR` layout discovery as 9.00–14.02; 14.04 requires `v01.01+` (`ps4-payload-dev/sdk` `ec40489` or newer) |
-| **PS5** (`orbiscast-ps5.elf`) | **Experimental (Not hardware-tested)** | Built with `ps5-payload-sdk` (`prospero-clang`) + `Avcap2` native video & `pcm_f32le` audio -> on-console `vo-aacenc` AAC-LC + RTMP + Web Studio; ELF headers, symbols, and unit tests verified, awaiting community PS5 hardware reports |
+| **PS5 FW 8.60–14.23** | **Experimental (not tested on a console by this project)** | Sends the same capture requests as ProsperoSunshine, whose users stream on 8.60, 9.60, 10.20, 10.40, 11.20–13.60, 14.10 and 14.23. OrbisCast's own code has run only against a simulated capture service. On 8.60–10.x the bitrate setting selects a quality level, not an exact bitrate |
+| **PS5 FW 4.00–4.51** | **Experimental (not tested on a console by this project)** | Capture request reported working on 4.03 by a ProsperoSunshine contributor |
+| **PS5 FW 3.x, 5.00–8.40** | **Unproven** | Capture request derived from firmware dumps; no project has a confirmed stream on these versions |
 
 ---
 
@@ -55,6 +57,9 @@ PS5 support is experimental.
 1. Download `OrbisCast-v<VERSION>.pkg` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases).
 2. Copy it to your PS4 and install it.
 3. Open **OrbisCast** from the home screen.
+4. For game audio, enable **Plugin Loader** in GoldHEN and launch the game after opening OrbisCast. If the game was already running, close and reopen the game.
+
+If Web Studio shows **Not detected**, check the latest game session in `/data/GoldHEN/orbiscast_plugin.log`. Look for `load:`, `audio: open`, `audio: streaming=1` and a successful UDP send. If a game crashes on launch, close the game, comment out the OrbisCast plugin line in `/data/GoldHEN/plugins.ini` with `;`, then relaunch the game to isolate the plugin. This disables game audio and controller shortcuts. Remove the comment to restore them.
 
 If OrbisCast says it couldn't start, turn on **BinLoader Server** (labeled **Payload Loader** in some GoldHEN versions) in GoldHEN Settings and open it again.
 
@@ -71,14 +76,23 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
 
 ### Option 3: PS5 Direct Payload (Experimental — ELF Loader `9021`)
 
-> **Experimental**: `orbiscast-ps5.elf` is cross-compiled with `ps5-payload-sdk` (`prospero-clang`) and verified via ELF/symbol checks and host unit tests, but has **not yet been tested on physical PS5 hardware**. Feedback and logs are welcome in Issues.
+> **Experimental**: this project has no PS5. `orbiscast-ps5.elf` is tested on a computer against a simulated capture service, not on a console. Please [open an issue](https://github.com/thedavidweng/orbiscast/issues) if it doesn't work and attach `/data/orbiscast/ps5.log`.
+
+The PKG is for PS4 only. On PS5, send the ELF:
 
 1. Download `orbiscast-ps5.elf` from [GitHub Releases](https://github.com/thedavidweng/orbiscast/releases).
-2. Send it to your PS5 ELF loader on port `9021`:
+2. If OrbisCast `01.06-rc.1` or older has run since the console started, restart the console.
+3. Send the file to your PS5 ELF loader on port `9021`:
    ```sh
    socat -t 99999999 - TCP:<PS5_IP>:9021 < orbiscast-ps5.elf
    ```
-3. Open `http://<PS5_IP>:7520/` on your phone, PC, or PS5 browser to sign in to Twitch or YouTube or save your RTMP key and click **Go Live**. PS5 captures both video and `pcm_f32le` system/game audio natively via `Avcap2` (no separate audio plugin required).
+4. Open the address from the notification (`http://<PS5_IP>:7520/`) on a phone or computer, choose a destination and press **Go live**. Video and game audio need no plugin.
+
+- Remote Play and OrbisCast can't capture at the same time. Disconnect Remote Play first.
+- Starting or closing a game interrupts the picture for a moment. The broadcast stays connected.
+- Rest mode ends OrbisCast. Send the ELF again after waking the console.
+- Sending the ELF again replaces the running copy.
+- There is no quick menu or controller shortcut on PS5. Use Web Studio.
 
 ---
 
@@ -123,13 +137,14 @@ curl -X POST "http://<PS4_IP>:7520/rtmp/stop"
 mise run gate
 ```
 
-### PS4 Release Artifacts (`.elf`, `.prx`, `.pkg`)
+### Release Artifacts (`.elf`, `.prx`, `.pkg`)
 
 Requires a Linux/Docker builder with:
 - [`ps4-payload-dev/sdk`](https://github.com/ps4-payload-dev/sdk) (`PS4_PAYLOAD_SDK`, built from `master` commit `ec40489` or newer for PS4 13.52–14.04 offsets; release `v0.9` stops at 13.50)
 - [`OpenOrbis-PS4-Toolchain`](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) (`OO_PS4_TOOLCHAIN`)
 - [`GoldHEN_Plugins_SDK`](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (`GOLDHEN_SDK`)
-- [`vo-aacenc`](https://github.com/mstorsjo/vo-aacenc) cross-compiled with `orbis-clang`
+- [`ps5-payload-dev/sdk`](https://github.com/ps5-payload-dev/sdk) `v0.50` or newer (`PS5_PAYLOAD_SDK`)
+- [`vo-aacenc`](https://github.com/mstorsjo/vo-aacenc) cross-compiled with `orbis-clang` and `prospero-clang`
 
 YouTube sign-in needs a Google OAuth client of type **TV and Limited Input** with the YouTube Data API enabled. Pass its ID and secret to the build:
 
@@ -137,7 +152,7 @@ YouTube sign-in needs a Google OAuth client of type **TV and Limited Input** wit
 ORBISCAST_GOOGLE_CLIENT_ID=<CLIENT_ID> ORBISCAST_GOOGLE_CLIENT_SECRET=<CLIENT_SECRET> bash scripts/build-release.sh
 ```
 
-Outputs `build/ps4/orbiscast-daemon.elf`, `build/ps4/orbiscast_audio_tap.prx`, `build/ps4/OrbisCast-v<VERSION>.pkg`, the fixed-name `build/ps4/orbiscast-ps4.pkg` for package browsers, and `build/ps4/SHA256SUMS.txt`. Upload both PKG files to each GitHub release.
+Outputs `build/ps4/orbiscast-daemon.elf`, `build/ps4/orbiscast_audio_tap.prx`, `build/ps4/OrbisCast-v<VERSION>.pkg`, `build/ps4/orbiscast-ps5.elf`, the fixed-name `build/ps4/orbiscast-ps4.pkg` for package browsers, and `build/ps4/SHA256SUMS.txt`. Upload both PKG files to each GitHub release.
 
 OrbisCast uses PS4-style `XX.YY` versions everywhere rather than semver: GitHub tags are `v01.00`, `v01.01`, …, store listings use `01.00`, `01.01`, …, and the same value is written to the PKG's `APP_VER` and `VERSION`. Homebrew update checkers read those PKG fields directly. Before every release, increment the root `VERSION` file (`01.00`, `01.01`, …, `01.99`, `02.00`); do not maintain a separate display version.
 
@@ -145,13 +160,13 @@ OrbisCast uses PS4-style `XX.YY` versions everywhere rather than semver: GitHub 
 
 ## Known Limitations
 
-- **Remote Play (Chiaki-ng)**: OrbisCast captures through the same hardware encoder as `SceRemotePlay`, and drives it from inside that process. When a Remote Play client connects (`0x80a70008`), OrbisCast pauses the broadcast and waits in **Standby** with Web Studio still up, then resumes once Remote Play disconnects. OrbisCast does not start while a Remote Play session is already connected; disconnect it first.
-- **The daemon runs until the console powers off.** Stopping it tears down the capture inside `SceRemotePlay` and has left Remote Play crashing until a reboot, so OrbisCast offers no way to stop it. Don't kill the payload by other means.
+- **Remote Play (Chiaki-ng) on PS4**: OrbisCast captures through the same hardware encoder as `SceRemotePlay`, and drives it from inside that process. When a Remote Play client connects (`0x80a70008`), OrbisCast pauses the broadcast and waits in **Standby** with Web Studio still up, then resumes once Remote Play disconnects. OrbisCast does not start while a Remote Play session is already connected; disconnect it first.
+- **The PS4 daemon runs until the console powers off.** Stopping it tears down the capture inside `SceRemotePlay` and has left Remote Play crashing until a reboot, so OrbisCast offers no way to stop it. Don't kill the payload by other means.
 - **GoldHEN BinLoader (`9090`)**: Avoid empty TCP port-scans against port `9090` — GoldHEN's BinLoader exits on a 0-byte connection until toggled in GoldHEN Server Settings.
-- **Game Audio Tap (`orbiscast_audio_tap.prx`)**: Only activates inside retail game titles (`CUSA`/`PCAS`/`PCJS`/`PLJS`/`PLJM`/`PLAS`/`PCKS`/`PLKS`), skipping `NPXS*` system apps and homebrew; supports 2ch/8ch `s16` and `float` PCM via both `sceAudioOutOutput` and `sceAudioOutOutputs`, and resolves `libSceNet` dynamically at runtime. Requires GoldHEN **Plugin Loader** enabled.
+- **Game Audio Tap (`orbiscast_audio_tap.prx`)**: Accepts title IDs with four uppercase letters and five digits, excluding system apps (`NPXS*`) and OrbisCast itself; supports 2ch/8ch `s16` and `float` PCM via both `sceAudioOutOutput` and `sceAudioOutOutputs`, and resolves `libSceNet` dynamically at runtime. Requires GoldHEN **Plugin Loader** enabled.
 
 ---
 
 ## License & Acknowledgments
 
-Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments. Twitch and YouTube device sign-in follows [BoneCast](https://github.com/Necrosiak/BoneCast). Upstream projects: `seregonwar/PBS-Payload`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`.
+Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)), except the PS5 capture code derived from ProsperoSunshine, which is GPL-3.0-only. See [NOTICE](NOTICE) for third-party licenses and upstream acknowledgments. Twitch and YouTube device sign-in follows [BoneCast](https://github.com/Necrosiak/BoneCast). Upstream projects: `seregonwar/PBS-Payload`, `Darkatek7/ProsperoSunshine`, `X-F1REBALL-X/HearBridge-PS4`, `X-F1REBALL-X/HearBridge-PS5`, `mstorsjo/vo-aacenc`, `ps4-payload-dev/sdk`, `ps5-payload-dev/sdk`, `OpenOrbis`, and `GoldHEN`.

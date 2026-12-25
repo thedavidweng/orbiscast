@@ -15,6 +15,6 @@ while IFS= read -r -d '' file; do
     printf 'FAIL: carriage return: %s\n' "$file" >&2
     failed=1
   fi
-done < <(find src tests -type f \( -name '*.c' -o -name '*.h' \) -print0)
+done < <(find src ps5 tests -type f \( -name '*.c' -o -name '*.h' \) -print0)
 
 exit "$failed"

@@ -31,13 +31,14 @@ cp -R "$PBS_SRC/payload" "$TMP_STAGE/payload"
 cp -R "$PBS_SRC/tools" "$TMP_STAGE/tools"
 printf '%s\n' "$VERSION" > "$TMP_STAGE/VERSION"
 mkdir -p "$TMP_STAGE/payload/src/ps4_stream" "$TMP_STAGE/plugin" "$TMP_STAGE/launcher" "$TMP_STAGE/assets" "$TMP_STAGE/web" "$TMP_STAGE/third_party" "$TMP_STAGE/scripts"
-cp "$ROOT"/src/stream_target.h "$ROOT"/src/stream_target.c "$ROOT"/src/capture_quality.h "$ROOT"/src/capture_quality.c "$TMP_STAGE/payload/src/ps4_stream/"
+cp "$ROOT"/src/stream_target.h "$ROOT"/src/stream_target.c "$ROOT"/src/capture_quality.h "$ROOT"/src/capture_quality.c "$ROOT"/src/avcap2_record.h "$ROOT"/src/avcap2_record.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/rtmp/*.h "$ROOT"/src/rtmp/*.c "$TMP_STAGE/payload/src/ps4_stream/"
 cp "$ROOT"/src/audio/*.h "$ROOT"/src/audio/*.c "$TMP_STAGE/payload/src/ps4_stream/"
+cp -R "$ROOT/ps5" "$TMP_STAGE/payload/ps5"
 cp -R "$ROOT/third_party/bearssl" "$TMP_STAGE/third_party/"
-cp "$ROOT/scripts/build-bearssl.sh" "$TMP_STAGE/scripts/"
+cp "$ROOT/scripts/build-bearssl.sh" "$ROOT/scripts/build-ps5.sh" "$TMP_STAGE/scripts/"
 sed -i.bak 's|\.\./rtmp/rtmp_bridge\.h|rtmp_bridge.h|g' "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c" && rm -f "$TMP_STAGE/payload/src/ps4_stream/aac_udp.c.bak"
-cp "$ROOT/plugin/orbiscast_audio_tap.c" "$TMP_STAGE/plugin/"
+cp "$ROOT/src/audio/tap_ports.h" "$ROOT/plugin/orbiscast_audio_tap.c" "$TMP_STAGE/plugin/"
 cp "$ROOT/launcher/main.c" "$ROOT/launcher/xmb_gfx.h" "$ROOT/launcher/xmb_ui.h" "$ROOT/launcher/stb_truetype.h" "$TMP_STAGE/launcher/"
 cp "$ROOT/assets/icon0.png" "$ROOT/assets/pic1.png" "$ROOT/assets/fonts/inter-regular.ttf" "$ROOT/assets/fonts/inter-semibold.ttf" "$TMP_STAGE/assets/"
 
@@ -52,7 +53,6 @@ python3 - "$TMP_STAGE/payload/src/common/http/server.c" \
           "$TMP_STAGE/payload/web/h264.html" \
           "$ROOT/web/orbiscast_panel.html" \
           "$TMP_STAGE/payload/src/platform/ps4/main.c" \
-          "$TMP_STAGE/payload/src/platform/ps5/main.c" \
           "$ROOT/assets/brand/favicon.svg" \
           "$ROOT/web/overlay.html" \
           "$ROOT/web/app.html" \
@@ -65,7 +65,7 @@ import re
 import sys
 import urllib.parse
 
-srv_path, srv_h_path, profiles_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, html_path, panel_path, main_path, main5_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:20]
+srv_path, srv_h_path, profiles_path, bld_path, kw_path, layout_path, rem_h_path, rem_c_path, html_path, panel_path, main_path, favicon_path, overlay_path, app_path, oauth_path, pages_path, app_version, web_stage_dir = sys.argv[1:19]
 
 # 1. Inject OrbisCast RTMP panel into embedded Web UI
 html = open(html_path, "r", encoding="utf-8").read()
@@ -848,7 +848,7 @@ void pbs_h264_fps_failed(void);""",
 )
 open(srv_h_path, "w", encoding="utf-8").write(srvh)
 
-# 4. Add OrbisCast sources + vo-aacenc flags to payload/build.sh (both PS4 & PS5)
+# 4. Add OrbisCast sources + vo-aacenc flags to payload/build.sh
 bld = open(bld_path, "r", encoding="utf-8").read()
 src_anchor = '"$root/src/common/http/server.c"'
 assert src_anchor in bld
@@ -1255,110 +1255,6 @@ m_quality_retry_fix = """  if (user_reconfig) {
   }"""
 m = m.replace(m_quality_retry, m_quality_retry_fix, 1)
 
-# 6. Minimal PS5 bitrate wiring against the shared HTTP server.
-m5 = open(main5_path, "r", encoding="utf-8").read()
-m5_inc = '#include "common/http/server.h"'
-assert m5_inc in m5
-m5 = m5.replace(m5_inc, m5_inc + '\n#include "ps4_stream/capture_quality.h"', 1)
-
-m5_default_bitrate = "    requested_video_bitrate = 60000000;"
-assert m5_default_bitrate in m5
-m5 = m5.replace(
-    m5_default_bitrate,
-    """    requested_video_bitrate = (uint32_t)PS4_CAPTURE_BITRATE_DEFAULT_PS5_KBPS * 1000u;
-    {
-      int cfg_height = 0, cfg_bitrate_kbps = 0;
-      if (ps4_capture_cfg_load("/data/orbiscast/capture.cfg", &cfg_height, &cfg_bitrate_kbps) == 0 &&
-          ps4_capture_bitrate_valid(cfg_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS5_KBPS)) {
-        requested_video_bitrate = (uint32_t)cfg_bitrate_kbps * 1000u;
-      }
-    }""",
-    1,
-)
-
-m5_bitrate_init = "    requested_video_budget = requested_video_bitrate;"
-assert m5_bitrate_init in m5
-m5 = m5.replace(
-    m5_bitrate_init,
-    m5_bitrate_init + "\n    pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);",
-    1,
-)
-
-m5_server_start = "            int server_rc = pbs_h264_server_start(port, width, height, metadata + 0x18, sps_len, metadata + 0xa0, pps_len);"
-assert m5_server_start in m5
-m5 = m5.replace(
-    m5_server_start,
-    "            pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);\n" + m5_server_start,
-    1,
-)
-
-m5_change_state = "    int changing_profile = 0;"
-assert m5_change_state in m5
-m5 = m5.replace(
-    m5_change_state,
-    "    int changing_profile = 0;\n    int changing_bitrate = 0;\n    uint32_t previous_video_bitrate = requested_video_bitrate;\n    uint32_t previous_video_budget = requested_video_budget;",
-    1,
-)
-
-m5_profile_failed = """    if (changing_profile && !live_profile_ready) {
-      pbs_h264_profile_failed();
-      width = previous_profile.width; height = previous_profile.height;
-      capture_feature = previous_profile.feature;
-    }
-    changing_profile = 0;"""
-assert m5_profile_failed in m5
-m5 = m5.replace(
-    m5_profile_failed,
-    """    if (changing_profile && !live_profile_ready) {
-      pbs_h264_profile_failed();
-      width = previous_profile.width; height = previous_profile.height;
-      capture_feature = previous_profile.feature;
-    }
-    if (changing_bitrate && !live_profile_ready) {
-      requested_video_bitrate = previous_video_bitrate;
-      requested_video_budget = previous_video_budget;
-      pbs_h264_set_bitrate((int)(requested_video_bitrate / 1000u), PS4_CAPTURE_BITRATE_MAX_PS5_KBPS);
-      pbs_h264_bitrate_failed();
-    }
-    changing_profile = 0;
-    changing_bitrate = 0;""",
-    1,
-)
-
-m5_take_profile = """    if (live_request && clear_ok && !ctx.asserted && pbs_h264_take_profile_request(&requested_height)) {
-      pbs_capture_profile next;
-      if (!pbs_capture_profile_for_height(requested_height, &next)) {
-        /* A web/Studio selection is explicit, just like a command-line
-         * profile. Do not silently replace it with the automatic startup profile. */
-        automatic_resolution = 0;
-        previous_profile = (pbs_capture_profile){width, height, capture_feature};
-        width = next.width; height = next.height; capture_feature = next.feature;
-        changing_profile = 1;
-      }
-    }"""
-assert m5_take_profile in m5
-m5 = m5.replace(
-    m5_take_profile,
-    m5_take_profile + """
-    if (live_request && clear_ok && !ctx.asserted && pbs_h264_take_bitrate_request(&requested_bitrate_kbps)) {
-      previous_video_bitrate = requested_video_bitrate;
-      previous_video_budget = requested_video_budget;
-      requested_video_bitrate = (uint32_t)requested_bitrate_kbps * 1000u;
-      requested_video_budget = requested_video_bitrate;
-      changing_bitrate = 1;
-    }""",
-    1,
-)
-
-m5_requested_decl = "    int requested_height = 0;"
-assert m5_requested_decl in m5
-m5 = m5.replace(
-    m5_requested_decl,
-    "    int requested_height = 0;\n    int requested_bitrate_kbps = 0;",
-    1,
-)
-open(main5_path, "w", encoding="utf-8").write(m5)
-
 # 5d. Make PS4 capture resolution, frame rate, and bitrate fully runtime-
 # configurable. This block intentionally rewrites the quality-specific text
 # produced by the compatibility patches above, so the staged payload has one
@@ -1678,7 +1574,7 @@ m = m.replace(
 open(main_path, "w", encoding="utf-8").write(m)
 PY
 
-tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
+COPYFILE_DISABLE=1 tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web third_party scripts | ssh -o BatchMode=yes "$DOCKER_HOST_SSH" "
   set -euo pipefail
   docker run --rm -v /tmp/orbiscast-rel:/work ps4-stream-builder:latest bash -c 'rm -rf /work/* && chmod 777 /work' 2>/dev/null || mkdir -p /tmp/orbiscast-rel
   tar -xzf - -C /tmp/orbiscast-rel
@@ -1768,8 +1664,9 @@ tar -C "$TMP_STAGE" -czf - VERSION payload tools plugin launcher assets web thir
       echo \"=== [4/4] Building orbiscast-ps5.elf (PS5 Experimental) ===\"
       CC=\"\$PS5_PAYLOAD_SDK/bin/prospero-clang\" AR=\"\$AR_BIN\" BEARSSL_DIR=/work/third_party/bearssl \
         bash /work/scripts/build-bearssl.sh /work/out/libbearssl-ps5.a /work/out/bearssl-ps5-obj
-      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc-ps5.a BEARSSL_LIB=/work/out/libbearssl-ps5.a bash payload/build.sh ps5 stream
-      cp payload/build/ps5/pbs.elf /work/out/orbiscast-ps5.elf
+      VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc-ps5.a BEARSSL_LIB=/work/out/libbearssl-ps5.a BEARSSL_DIR=/work/third_party/bearssl \
+        ORBISCAST_VERSION=$VERSION bash /work/scripts/build-ps5.sh /work/payload /work/out/orbiscast-ps5.elf
+      python3 /work/tools/verify_ps5_elf.py /work/out/orbiscast-ps5.elf
       readelf -h /work/out/orbiscast-ps5.elf | grep -E \"Class:|Data:|OS/ABI:|Type:|Machine:|Entry point\"
       \$PS5_PAYLOAD_SDK/bin/llvm-nm /work/out/orbiscast-ps5.elf | grep -E \"ps4_rtmp_bridge_start|orbiscast_audio_feed_f32le|voGetAACEncAPI\" | head -n 10
 

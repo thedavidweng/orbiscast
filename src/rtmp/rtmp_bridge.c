@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #define RTMP_MAX_RECONNECTS 5
+#define AAC_FRAME_SAMPLES 1024
 #define ORBISCAST_DIR "/data/orbiscast"
 #define ORBISCAST_CFG "/data/orbiscast/rtmp.cfg"
 #define ORBISCAST_STATE "/data/orbiscast/streaming"
@@ -201,9 +202,10 @@ static struct {
   uint32_t reconnects;
   int last_error;
   int wait_keyframe;
-  int has_base_pts;
-  uint32_t base_pts90k;
-  uint64_t video_origin_ms;
+  uint64_t media_origin_us;
+  uint32_t last_pts90k;
+  uint64_t video_us;
+  uint64_t audio_us;
   uint8_t sps[PS4_MAX_SPS_LEN];
   size_t sps_len;
   uint8_t pps[PS4_MAX_PPS_LEN];
@@ -229,10 +231,29 @@ void ps4_rtmp_bridge_set_bitrate_kbps(int kbps) {
   pthread_mutex_unlock(&bridge.lock);
 }
 
-static uint64_t mono_ms(void) {
+static uint64_t mono_us(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000u);
+  return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static uint64_t mono_ms(void) {
+  return mono_us() / 1000u;
+}
+
+/* Source steps keep frames evenly spaced, but they drift from real time, stop while capture reopens and start over
+ * afterwards. A small error is worked off slowly; a large one jumps to the wall clock. */
+uint64_t ps4_rtmp_media_time(uint64_t last_us, int64_t step_us, uint64_t now_us) {
+  const int64_t resync_us = 100000;
+  int64_t next = (int64_t)last_us + step_us;
+  int64_t error = (int64_t)now_us - next;
+  if (step_us <= 0 || error > resync_us || error < -resync_us) {
+    next = (int64_t)now_us;
+  } else {
+    next += error / 64;
+  }
+  int64_t earliest = (int64_t)last_us + 1000;
+  return (uint64_t)(next > earliest ? next : earliest);
 }
 
 static void load_saved_config_locked(void) {
@@ -579,8 +600,9 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
   bridge.stopping = 0;
   bridge.connected = 0;
   bridge.wait_keyframe = 1;
-  bridge.has_base_pts = 0;
-  bridge.video_origin_ms = 0;
+  bridge.media_origin_us = 0;
+  bridge.video_us = 0;
+  bridge.audio_us = 0;
   bridge.active = 1;
   write_state_marker(1);
   int rc = pthread_create(&bridge.thread, NULL, rtmp_worker_main, NULL);
@@ -652,17 +674,19 @@ void ps4_rtmp_bridge_feed_video(const uint8_t *annexb, size_t len, uint32_t pts9
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
-  if (!bridge.has_base_pts) {
-    bridge.base_pts90k = pts90k;
-    bridge.video_origin_ms = mono_ms();
-    bridge.has_base_pts = 1;
+  uint64_t now_us = mono_us();
+  if (bridge.media_origin_us == 0) {
+    bridge.media_origin_us = now_us;
+  } else {
+    int64_t step_us = (int64_t)(int32_t)(pts90k - bridge.last_pts90k) * 100 / 9;
+    bridge.video_us = ps4_rtmp_media_time(bridge.video_us, step_us, now_us - bridge.media_origin_us);
   }
-  uint32_t ts_ms = (uint32_t)((pts90k - bridge.base_pts90k) / 90u);
-  enqueue_locked(annexb, len, ts_ms, 0, is_key);
+  bridge.last_pts90k = pts90k;
+  enqueue_locked(annexb, len, (uint32_t)(bridge.video_us / 1000u), 0, is_key);
   pthread_mutex_unlock(&bridge.lock);
 }
 
-void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len, uint32_t ts_ms) {
+void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len) {
   if (!aac_raw || len == 0) {
     return;
   }
@@ -671,21 +695,19 @@ void ps4_rtmp_bridge_feed_aac(const uint8_t *aac_raw, size_t len, uint32_t ts_ms
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
-  if (!bridge.has_base_pts) {
+  if (bridge.media_origin_us == 0) {
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
+  /* A dropped frame still takes its time. */
+  int64_t step_us = (int64_t)AAC_FRAME_SAMPLES * 1000000 / bridge.audio_rate;
+  bridge.audio_us = ps4_rtmp_media_time(bridge.audio_us, step_us, mono_us() - bridge.media_origin_us);
   if (ps4_rtmp_ring_audio_full(bridge.count)) {
     bridge.frames_dropped++;
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
-  uint32_t synced_ts = ts_ms;
-  if (synced_ts == 0 && bridge.video_origin_ms > 0) {
-    uint64_t now = mono_ms();
-    synced_ts = now >= bridge.video_origin_ms ? (uint32_t)(now - bridge.video_origin_ms) : 0;
-  }
-  enqueue_locked(aac_raw, len, synced_ts, 1, 0);
+  enqueue_locked(aac_raw, len, (uint32_t)(bridge.audio_us / 1000u), 1, 0);
   pthread_mutex_unlock(&bridge.lock);
 }
 
@@ -757,7 +779,7 @@ static void json_escape_field(const char *src, char *dst, size_t cap) {
   dst[o] = '\0';
 }
 
-static void detect_lan_ip(char *out, size_t cap) {
+void ps4_rtmp_bridge_lan_ip(char *out, size_t cap) {
   if (!out || cap == 0) {
     return;
   }
@@ -795,7 +817,7 @@ static void detect_lan_ip(char *out, size_t cap) {
 
 size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
   char lan_ip[INET_ADDRSTRLEN] = {0};
-  detect_lan_ip(lan_ip, sizeof(lan_ip));
+  ps4_rtmp_bridge_lan_ip(lan_ip, sizeof(lan_ip));
   pthread_mutex_lock(&bridge.lock);
   load_saved_config_locked();
   uint64_t now_ms = mono_ms();
