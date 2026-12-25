@@ -19,6 +19,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -Ithird_party/bearssl/inc -Ithird_pa
 ./build/orbiscast-tests
 cc -std=gnu11 -Wall -Wextra -Werror -Itests/ps5_fake -Isrc src/avcap2_record.c ps5/capture.c tests/test_ps5_capture.c -o build/ps5-capture-tests
 ./build/ps5-capture-tests
+cc -std=gnu11 -Wall -Wextra -Werror -DPBS_PS4 -Itests/ps4_fake -Isrc src/platform/ps4/capture/*.c src/platform/ps4/system/control.c src/capture_quality.c tests/test_ps4_lifecycle.c -o build/ps4-lifecycle-tests
+./build/ps4-lifecycle-tests
 """
 
 [tasks.conventions]

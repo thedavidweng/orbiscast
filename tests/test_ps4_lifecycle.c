@@ -1,16 +1,20 @@
-/* Runs the PS4 daemon's real capture lifecycle (the patched PBS-Payload sources) against a simulated SceRemotePlay.
+/* Runs the PS4 daemon's real capture lifecycle against a simulated SceRemotePlay.
  * SceRemotePlay keeps one Avcap reference count for everything in its process, so whatever happens, the daemon has to
- * leave that count as it found it. A leftover reference breaks Remote Play until the console restarts.
- * scripts/build-release.sh runs this on every build. */
+ * leave that count as it found it. A leftover reference breaks Remote Play until the console restarts. */
 #include "common/process/inject.h"
 #include "platform/ps4/capture/capture.h"
 #include "platform/ps4/capture/remote.h"
 #include "platform/ps4/system/control.h"
+#include "platform/ps4/system/credentials.h"
+#include "platform/ps4/system/kernel_write.h"
+#include "platform/ps4/system/layout.h"
 #include "platform/ps4/worker/boot.h"
 #include <ps4/kernel.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 enum { INIT = 0x1000, TERM = 0x1010, SET_STATIC = 0x1020, STATUS = 0x1030, ALLOC = 0x1040, OTHER = 0x1050 };
 #define REJECTED ((long)(int32_t)0x80a70001)
@@ -21,7 +25,7 @@ static int native_active; /* a Remote Play session is running */
 static int reject_set;
 static int timeout_set;
 static uint8_t target[0x4000]; /* scratch memory in SceRemotePlay */
-static uint8_t kernel[0x1000000];
+static uint8_t kernel[0x100];
 
 #define CHECK(c)                                                                        \
   do {                                                                                  \
@@ -119,15 +123,31 @@ int kernel_copyin(const void *data, intptr_t address, size_t size) {
 }
 int kernel_dynlib_handle(pid_t pid, const char *name, uint32_t *handle) { (void)pid; (void)name; (void)handle; return -1; }
 
+uint32_t kernel_get_fw_version(void) { return 0x09000000; }
+const pbs_ps4_firmware *pbs_ps4_firmware_find(uint32_t version) {
+  static const pbs_ps4_firmware firmware = {
+      .name = "simulated",
+      .acmgr_offset = 0x10,
+      .acmgr_signature_size = 3,
+      .acmgr_signature = {0xb0, 1, 0xc3},
+      .gates = {{0x20, {0x77, 0x1c}, {0xeb, 0x1c}, 2}, {0x30, {0x74, 0x08}, {0x90, 0x90}, 2}},
+  };
+  (void)version;
+  return &firmware;
+}
+intptr_t pbs_ps4_layout_trap(pbs_ps4_layout_read read, void *opaque, intptr_t anchor) {
+  (void)read;
+  (void)opaque;
+  return anchor;
+}
+
 static void load_kernel_image(void) {
   const pbs_ps4_firmware *fw = pbs_ps4_firmware_find(kernel_get_fw_version());
   memcpy(kernel + fw->acmgr_offset, fw->acmgr_signature, fw->acmgr_signature_size);
   for (unsigned i = 0; i < PBS_PS4_GATE_COUNT; i++) memcpy(kernel + fw->gates[i].offset, fw->gates[i].before, fw->gates[i].size);
 }
 
-/* The daemon keeps its state in statics, so each scenario runs in its own process. */
-int main(int argc, char **argv) {
-  const char *scenario = argc > 1 ? argv[1] : "";
+static void run(const char *scenario) {
   FILE *log = getenv("LIFECYCLE_LOG") ? stderr : fopen("/dev/null", "w");
   load_kernel_image();
   static uint8_t before[sizeof kernel];
@@ -170,12 +190,31 @@ int main(int argc, char **argv) {
     expected_request = 3;
     pbs_ps4_term();
   } else {
-    fprintf(stderr, "unknown scenario\n");
-    return 2;
+    CHECK(!"known scenario");
   }
   pbs_ps4_capture_end();
   CHECK(references == expected_references);
   CHECK(request == expected_request);
   CHECK(!memcmp(before, kernel, sizeof before));
-  return 0;
+}
+
+int main(void) {
+  static const char *const scenarios[] = {"clean-exit",      "request-rejected", "release-rejected",
+                                          "request-timeout", "standby-resume",   "exit-during-remote-play"};
+  int failed = 0;
+  for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+    /* The daemon keeps its state in statics, so each scenario runs in its own process. */
+    pid_t child = fork();
+    if (child == 0) {
+      run(scenarios[i]);
+      _exit(0);
+    }
+    int status = -1;
+    if (child < 0 || waitpid(child, &status, 0) != child || status != 0) {
+      fprintf(stderr, "PS4 lifecycle: %s failed\n", scenarios[i]);
+      failed = 1;
+    }
+  }
+  if (!failed) puts("PS4 lifecycle tests passed.");
+  return failed;
 }
