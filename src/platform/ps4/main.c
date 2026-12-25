@@ -143,16 +143,13 @@ int main(int argc, char **argv) {
   int has_neo = oc_ps4_has_neo_mode();
   unsigned ps4_res_mask = (16u | 32u | 1u) | (has_neo ? 2u : 0u);
   int height = 720;
-  int fps = PS4_CAPTURE_FPS_DEFAULT;
+  const int fps = PS4_CAPTURE_FPS_DEFAULT; /* the encoder refuses the 30 fps profiles, see ADR 0002 */
   int bitrate_kbps = PS4_CAPTURE_BITRATE_DEFAULT_PS4_KBPS;
   {
     int cfg_height = height;
-    int cfg_fps = fps;
     int cfg_bitrate_kbps = bitrate_kbps;
-    if (ps4_capture_cfg_load_ex("/data/orbiscast/capture.cfg",
-                                &cfg_height, &cfg_fps, &cfg_bitrate_kbps) == 0) {
+    if (ps4_capture_cfg_load("/data/orbiscast/capture.cfg", &cfg_height, &cfg_bitrate_kbps) == 0) {
       if (pbs_capture_profile_bit(cfg_height) & ps4_res_mask) height = cfg_height;
-      if (ps4_capture_fps_valid(cfg_fps)) fps = cfg_fps;
       if (ps4_capture_bitrate_valid(cfg_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS))
         bitrate_kbps = cfg_bitrate_kbps;
     }
@@ -184,7 +181,6 @@ int main(int argc, char **argv) {
           kernel_get_fw_version(), width, height, fps, port, seconds,
           0, 0);
   pbs_h264_enable_profile_mask(ps4_res_mask);
-  pbs_h264_enable_fps(1);
   pbs_h264_enable_live_bitrate(1);
   pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);
   const pbs_ps4_firmware *firmware = pbs_ps4_firmware_find(kernel_get_fw_version());
@@ -210,10 +206,10 @@ int main(int argc, char **argv) {
   unsigned retries = 0;
   int rp_standby = 0;
   int startup_notified = 0;
-  int user_reconfig = 0, user_reconfig_height = 0, user_reconfig_fps = 0, user_reconfig_bitrate = 0;
+  int user_reconfig = 0, user_reconfig_height = 0, user_reconfig_bitrate = 0;
   int user_reconfig_active = 0;
-  int prev_height = height, prev_fps = fps, prev_bitrate_kbps = bitrate_kbps;
-  int user_switch = 0, requested_height = 0, requested_fps = 0, requested_bitrate_kbps = 0;
+  int prev_height = height, prev_bitrate_kbps = bitrate_kbps;
+  int user_switch = 0, requested_height = 0, requested_bitrate_kbps = 0;
   int server_ready = 0;
   uint64_t overall_packets = 0, overall_bytes = 0, deadline = 0;
   uint64_t pts90k_accum = 0;
@@ -374,12 +370,12 @@ capture_open:
   }
   server_ready = 1;
   if (user_reconfig) {
-    if (ps4_capture_cfg_save_ex("/data/orbiscast/capture.cfg", height, fps, bitrate_kbps) == 0) {
-      fprintf(log, "Capture quality saved height=%d fps=%d bitrate_kbps=%d\n", height, fps, bitrate_kbps);
+    if (ps4_capture_cfg_save("/data/orbiscast/capture.cfg", height, bitrate_kbps) == 0) {
+      fprintf(log, "Capture quality saved height=%d bitrate_kbps=%d\n", height, bitrate_kbps);
     } else {
       fprintf(log, "Capture quality save failed errno=%d\n", errno);
     }
-    user_reconfig = user_reconfig_height = user_reconfig_fps = user_reconfig_bitrate = user_reconfig_active = 0;
+    user_reconfig = user_reconfig_height = user_reconfig_bitrate = user_reconfig_active = 0;
   }
   if (rp_standby) {
     fprintf(log, "Remote Play ended; Avcap capture resumed\n");
@@ -429,8 +425,8 @@ capture_open:
       if (live_bitrate_rc == 0) {
         bitrate_kbps = requested_bitrate_kbps;
         pbs_h264_bitrate_applied(bitrate_kbps);
-        if (ps4_capture_cfg_save_ex("/data/orbiscast/capture.cfg", height, fps, bitrate_kbps) == 0) {
-          fprintf(log, "Capture quality saved height=%d fps=%d bitrate_kbps=%d\n", height, fps, bitrate_kbps);
+        if (ps4_capture_cfg_save("/data/orbiscast/capture.cfg", height, bitrate_kbps) == 0) {
+          fprintf(log, "Capture quality saved height=%d bitrate_kbps=%d\n", height, bitrate_kbps);
         } else {
           fprintf(log, "Capture quality save failed errno=%d\n", errno);
         }
@@ -439,7 +435,6 @@ capture_open:
         fprintf(log, "Live bitrate SetInfo(5) failed rc=%d; reopening Avcap for %d kbps\n",
                 live_bitrate_rc, requested_bitrate_kbps);
         prev_height = height;
-        prev_fps = fps;
         prev_bitrate_kbps = bitrate_kbps;
         bitrate_kbps = requested_bitrate_kbps;
         user_reconfig = user_reconfig_bitrate = 1;
@@ -494,7 +489,7 @@ capture_open:
         publish_failed = 1;
         break;
       }
-      pts90k_accum += (uint64_t)(fps == 30 ? 3000u : 1500u);
+      pts90k_accum += 90000u / (unsigned)fps;
       ++count; total += rc; last_frame = milliseconds();
       ++overall_packets; overall_bytes += rc;
     } else {
@@ -563,17 +558,15 @@ capture_retry:
     goto cleanup;
   }
   if (user_reconfig && user_reconfig_active) {
-    fprintf(log, "Capture quality change failed; rolling back to %dp %dfps %d kbps\n",
-            prev_height, prev_fps, prev_bitrate_kbps);
+    fprintf(log, "Capture quality change failed; rolling back to %dp %d kbps\n",
+            prev_height, prev_bitrate_kbps);
     height = prev_height;
     width = ps4_capture_width_for_height(height);
-    fps = prev_fps;
     bitrate_kbps = prev_bitrate_kbps;
     pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);
     if (user_reconfig_height) pbs_h264_profile_failed();
-    if (user_reconfig_fps) pbs_h264_fps_failed();
     if (user_reconfig_bitrate) pbs_h264_bitrate_failed();
-    user_reconfig = user_reconfig_height = user_reconfig_fps = user_reconfig_bitrate = user_reconfig_active = 0;
+    user_reconfig = user_reconfig_height = user_reconfig_bitrate = user_reconfig_active = 0;
     user_switch = 1;
   } else if (user_reconfig) {
     user_switch = 1;
@@ -585,7 +578,6 @@ capture_retry:
     if (pbs_capture_profile_bit(requested_height) & ps4_res_mask) {
       if (!user_reconfig) {
         prev_height = height;
-        prev_fps = fps;
         prev_bitrate_kbps = bitrate_kbps;
       }
       user_reconfig_height = 1;
@@ -597,28 +589,11 @@ capture_retry:
       pbs_h264_profile_failed();
     }
   }
-  requested_fps = 0;
-  if (pbs_h264_take_fps_request(&requested_fps)) {
-    if (ps4_capture_fps_valid(requested_fps)) {
-      if (!user_reconfig) {
-        prev_height = height;
-        prev_fps = fps;
-        prev_bitrate_kbps = bitrate_kbps;
-      }
-      user_reconfig_fps = 1;
-      user_reconfig = 1;
-      fps = requested_fps;
-      user_switch = 1;
-    } else {
-      pbs_h264_fps_failed();
-    }
-  }
   requested_bitrate_kbps = 0;
   if (pbs_h264_take_bitrate_request(&requested_bitrate_kbps)) {
     if (ps4_capture_bitrate_valid(requested_bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS)) {
       if (!user_reconfig) {
         prev_height = height;
-        prev_fps = fps;
         prev_bitrate_kbps = bitrate_kbps;
       }
       user_reconfig_bitrate = 1;
@@ -641,8 +616,8 @@ capture_retry:
     ++retries;
     fprintf(log, "Avcap reopen attempt %u/3\n", retries);
   } else {
-    fprintf(log, "User-requested capture quality change: height=%d fps=%d bitrate_kbps=%d\n",
-            height, fps, bitrate_kbps);
+    fprintf(log, "User-requested capture quality change: height=%d bitrate_kbps=%d\n",
+            height, bitrate_kbps);
   }
   pbs_h264_discontinuity();
   usleep(150000);
