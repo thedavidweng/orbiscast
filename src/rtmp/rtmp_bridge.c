@@ -718,8 +718,11 @@ void ps4_rtmp_bridge_set_standby(int standby) {
   bridge.standby = next;
   pthread_mutex_unlock(&bridge.lock);
   if (next && !prev) {
+    int was_live = ps4_rtmp_bridge_is_active();
     ps4_rtmp_bridge_stop();
-    ps4_rtmp_bridge_notify("OrbisCast · Paused for Remote Play. Resumes when it disconnects.");
+    ps4_rtmp_bridge_notify(was_live
+                               ? "OrbisCast · Remote Play connected, so your broadcast ended. Disconnect it to go live again."
+                               : "OrbisCast · Paused while Remote Play is connected.");
   } else if (!next && prev) {
     ps4_rtmp_bridge_notify("OrbisCast · Remote Play disconnected. You can go live again.");
   }

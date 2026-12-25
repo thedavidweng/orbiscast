@@ -309,7 +309,7 @@ static void handle_quick_toggle(void) {
     return;
   }
   if (strstr(buf, "\"standby\":true")) {
-    oc_plugin_notify("OrbisCast · Paused for Remote Play. Resumes when it disconnects.");
+    oc_plugin_notify("OrbisCast · Disconnect Remote Play, then go live.");
     return;
   }
   if (strstr(buf, "\"active\":true")) {
