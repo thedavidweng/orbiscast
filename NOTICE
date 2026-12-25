@@ -1,7 +1,10 @@
 OrbisCast incorporates or builds upon the following open-source projects:
 
 - PBS-Payload (https://github.com/seregonwar/PBS-Payload) — GPL-3.0-or-later
-  PS4/PS5 hardware Avcap capture backend, runtime kernel layout discovery, and HTTP viewer.
+  PS4 Avcap capture backend, runtime kernel layout discovery, and HTTP viewer. src/common, src/platform/ps4, web/viewer
+  and scripts/verify_ps5_elf.py come from commit 95aa1a6 and are modified here.
+- Video.js (https://videojs.org/) — Apache-2.0
+  Web player, with the notices in web/viewer/vendor.
 - ProsperoSunshine (https://github.com/Darkatek7/ProsperoSunshine) — GPL-3.0-only
   In-process Avcap2 capture sequence and per-firmware capture records. ps5/capture.c, ps5/main.c and src/avcap2_record.c are GPL-3.0-only.
 - HearBridge-PS5 (https://github.com/X-F1REBALL-X/HearBridge-PS5) — GPL-3.0

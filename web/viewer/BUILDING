@@ -1,0 +1,27 @@
+PBS Video.js integration
+
+The player uses pinned Video.js 10.2.0 HTML custom elements. The compiled ESM
+bundle and third-party notices in vendor/ are embedded by scripts/embed-web.py
+into both console payloads. Console builds and viewing need no npm or CDN.
+
+After changing player.js, videojs-features.js, recording-preview.js, avc-recording.js, or package versions:
+  cd web/viewer
+  npm ci --ignore-scripts
+  npm run build
+
+Commit the source, package lock, vendor/videojs-player.js and license notices
+together. Changes to index.html alone need only the normal payload build.
+
+Audio is a PCM Web Audio channel separate from the native H.264 video element.
+The Video.js volume feature controls that channel directly, including on iOS
+where native video volume can be read-only. Initial gain and maximum gain are
+preserved; the standard 0..100% slider maps to the existing 0..4 PCM gain range.
+The separate dock keeps only the audio synchronization delay adjustment.
+
+The playback feature distinguishes user Pause from a decoder stall. The viewer
+keeps draining and bounding buffers during a user pause and resumes near live.
+The provider must upgrade before the skin imports: otherwise existing skin
+consumers can miss the player context during initial custom-element upgrades.
+PiP and remote playback remain unavailable because they cannot carry this
+separate PCM audio stream. Normal fullscreen uses the player container.
+
