@@ -31,9 +31,6 @@ typedef struct {
   int profile_changing;
   int resolutions[6];
   int res_count;
-  int fps_options[2];
-  int fps_count;
-  int fps_changing;
   int bitrate_kbps;
   int bitrate_max_kbps;
   int bitrate_changing;
@@ -55,7 +52,6 @@ enum {
   ACT_TOGGLE_REC = 2,
   ACT_SWITCH_RES = 3,
   ACT_SWITCH_BITRATE = 13,
-  ACT_SWITCH_FPS = 14,
   ACT_SIGNIN_TWITCH = 4,
   ACT_SIGNIN_YOUTUBE = 5,
   ACT_SIGNOUT = 6,
@@ -69,6 +65,7 @@ enum {
 
 #define OC_CAT_COUNT 6
 #define OC_MAX_ROWS 10
+#define OC_MAX_OPTIONS 8
 
 static const char *const k_oc_cats[OC_CAT_COUNT] = {
     "Broadcast", "Destination", "Stream info", "Capture", "Controls", "About"
@@ -91,34 +88,27 @@ static inline const char *oc_bitrate_tier(int kbps) {
   }
 }
 
-static inline int oc_next_resolution(const oc_state_t *st) {
-  if (st->res_count <= 1) return st->height > 0 ? st->height : 720;
-  for (int i = 0; i < st->res_count; i++) {
-    if (st->resolutions[i] == st->height) {
-      return st->resolutions[(i + 1) % st->res_count];
-    }
+/* The values a row offers in the side panel; *current is the index in use. */
+static inline int oc_options(const oc_state_t *st, int action_id, int *values, int *current) {
+  int bitrate = action_id == ACT_SWITCH_BITRATE;
+  const int *all = bitrate ? k_oc_bitrate_presets : st->resolutions;
+  int count = bitrate ? k_oc_bitrate_preset_count : st->res_count;
+  int in_use = bitrate ? st->bitrate_kbps : st->height;
+  int n = 0;
+  *current = 0;
+  for (int i = 0; i < count && n < OC_MAX_OPTIONS; i++) {
+    if (bitrate && all[i] > st->bitrate_max_kbps) continue;
+    if (all[i] == in_use) *current = n;
+    values[n++] = all[i];
   }
-  return st->resolutions[0];
+  return n;
 }
 
-static inline int oc_next_fps(const oc_state_t *st) {
-  if (st->fps_count <= 1) return st->fps > 0 ? st->fps : 60;
-  for (int i = 0; i < st->fps_count; i++) {
-    if (st->fps_options[i] == st->fps) {
-      return st->fps_options[(i + 1) % st->fps_count];
-    }
-  }
-  return st->fps_options[0];
-}
-
-static inline int oc_next_bitrate_preset(int current, int max_kbps) {
-  if (max_kbps <= 0) max_kbps = 15000;
-  for (int i = 0; i < k_oc_bitrate_preset_count; i++) {
-    if (k_oc_bitrate_presets[i] > current && k_oc_bitrate_presets[i] <= max_kbps) {
-      return k_oc_bitrate_presets[i];
-    }
-  }
-  return k_oc_bitrate_presets[0];
+static inline void oc_format_option(int action_id, int value, char *out, size_t cap) {
+  if (action_id == ACT_SWITCH_BITRATE)
+    snprintf(out, cap, "%s \xc2\xb7 %.1f Mbps", oc_bitrate_tier(value), (double)value / 1000.0);
+  else
+    snprintf(out, cap, "%dp", value);
 }
 
 static inline void oc_format_clock(uint64_t s, char *out, size_t cap) {
@@ -158,7 +148,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     n++;
 
     int locked = st->active || st->recording || st->standby;
-    int busy_q = st->bitrate_changing || st->profile_changing || st->fps_changing;
+    int busy_q = st->bitrate_changing || st->profile_changing;
     snprintf(rows[n].title, sizeof(rows[n].title), "Resolution");
     if (st->standby)
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
@@ -169,30 +159,13 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     else if (st->res_count <= 1)
       snprintf(rows[n].sub, sizeof(rows[n].sub), "%dp hardware capture", st->height > 0 ? st->height : 720);
     else
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Select to switch (360p\xe2\x80\x93%dp)",
-               st->resolutions[st->res_count - 1]);
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Picture size for broadcasts and recordings");
     if (st->height > 0)
-      snprintf(rows[n].val, sizeof(rows[n].val), "%dp", st->height);
+      oc_format_option(ACT_SWITCH_RES, st->height, rows[n].val, sizeof(rows[n].val));
     else
       snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
     rows[n].disabled = locked || st->res_count <= 1 || busy_q;
     rows[n].action_id = ACT_SWITCH_RES;
-    n++;
-
-    snprintf(rows[n].title, sizeof(rows[n].title), "Frame rate");
-    if (st->standby)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while Remote Play is connected");
-    else if (locked)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Locked while %s", st->active ? "live" : "recording");
-    else if (st->fps_changing)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Applying new frame rate\xe2\x80\xa6");
-    else if (st->fps_count <= 1)
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "%d fps hardware capture", st->fps ? st->fps : 60);
-    else
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "30 fps uses less upload bandwidth");
-    snprintf(rows[n].val, sizeof(rows[n].val), "%d fps", st->fps ? st->fps : 60);
-    rows[n].disabled = locked || st->fps_count <= 1 || busy_q;
-    rows[n].action_id = ACT_SWITCH_FPS;
     n++;
 
     snprintf(rows[n].title, sizeof(rows[n].title), "Bitrate");
@@ -205,8 +178,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     else
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Lower for slower upload speeds");
     if (st->bitrate_kbps > 0)
-      snprintf(rows[n].val, sizeof(rows[n].val), "%s \xc2\xb7 %.1f Mbps",
-               oc_bitrate_tier(st->bitrate_kbps), (double)st->bitrate_kbps / 1000.0);
+      oc_format_option(ACT_SWITCH_BITRATE, st->bitrate_kbps, rows[n].val, sizeof(rows[n].val));
     else
       snprintf(rows[n].val, sizeof(rows[n].val), "\xe2\x80\x94");
     rows[n].disabled = locked || busy_q;
@@ -440,7 +412,34 @@ typedef struct {
   const char *signin_url;
   const char *signin_code;
   const char *signin_wait;
+  int menu_action; /* row whose options the side panel lists */
+  float menu_item_anim;
+  float menu_open; /* 0 hidden, 1 fully slid in */
 } oc_render_params_t;
+
+static void oc_render_menu(uint32_t *fb, const xmb_fonts_t *ft, const oc_state_t *st, const oc_render_params_t *p) {
+  const float w = 640.0f;
+  const float x = (float)XMB_W - w * p->menu_open;
+  xmb_aa_rrect(fb, x, -2.0f, w + 2.0f, (float)XMB_H + 4.0f, 0.0f, xmb_argb(255, 20, 21, 23), 1.0f, xmb_argb(36, 255, 255, 255));
+  xmb_draw_text(fb, ft, XMB_FONT_SB_36, x + 64.0f, 200.0f, xmb_argb(255, 247, 248, 248),
+                p->menu_action == ACT_SWITCH_BITRATE ? "Bitrate" : "Resolution", 0.0f);
+
+  int values[OC_MAX_OPTIONS], current;
+  int n = oc_options(st, p->menu_action, values, &current);
+  const float top = 288.0f, stride = 76.0f, row_h = 68.0f;
+  xmb_aa_rrect(fb, x + 36.0f, top + p->menu_item_anim * stride, w - 72.0f, row_h, 18.0f,
+               xmb_argb(255, 38, 39, 43), 2.0f, xmb_argb(178, 255, 255, 255));
+  for (int i = 0; i < n; i++) {
+    char label[64];
+    float y = top + (float)i * stride;
+    oc_format_option(p->menu_action, values[i], label, sizeof(label));
+    xmb_draw_text(fb, ft, XMB_FONT_SB_28, x + 112.0f, y + 18.0f, xmb_argb(255, 247, 248, 248), label, 0.0f);
+    if (i == current) {
+      xmb_aa_seg(fb, x + 64.0f, y + 35.0f, x + 72.0f, y + 43.0f, 3.0f, xmb_argb(255, 247, 248, 248));
+      xmb_aa_seg(fb, x + 72.0f, y + 43.0f, x + 88.0f, y + 25.0f, 3.0f, xmb_argb(255, 247, 248, 248));
+    }
+  }
+}
 
 static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t *ft,
                             const oc_state_t *st, const oc_render_params_t *p) {
@@ -568,7 +567,7 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
     const float row_h = 92.0f;
     const float row_stride = 100.0f;
     const float list_bottom = 944.0f;
-    float la = xmb_clampf(p->list_alpha, 0.0f, 1.0f);
+    float la = xmb_clampf(p->list_alpha, 0.0f, 1.0f) * (1.0f - 0.6f * p->menu_open);
 
     if (nrows > 0) {
       float fy = list_y + (p->item_anim - p->scroll_anim) * row_stride;
@@ -635,6 +634,8 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
     xmb_draw_text(fb, ft, XMB_FONT_REG_22, 560.0f, 956.0f, xmb_argb(ta, 247, 248, 248), p->toast, 960.0f);
   }
 
+  if (p->menu_open > 0.0f) oc_render_menu(fb, ft, st, p);
+
   /* 7. Footer: left=96, right=1824, bottom=56 */
   const float foot_y = 994.0f;
   xmb_draw_text(fb, ft, XMB_FONT_REG_22, 96.0f, foot_y + 4.0f, xmb_argb(255, 138, 143, 152),
@@ -647,7 +648,8 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
     xmb_draw_ps_btn(fb, cancel_ico_x, foot_y, !p->enter_cross);
     xmb_draw_text(fb, ft, XMB_FONT_REG_22, cancel_txt_x, foot_y + 4.0f, xmb_argb(255, 138, 143, 152), "Cancel", 0.0f);
   } else {
-    float close_w = xmb_measure_text(ft, XMB_FONT_REG_22, "Close");
+    const char *close = p->menu_open > 0.5f ? "Back" : "Close";
+    float close_w = xmb_measure_text(ft, XMB_FONT_REG_22, close);
     float sel_w = xmb_measure_text(ft, XMB_FONT_REG_22, "Select");
     float close_txt_x = 1824.0f - close_w;
     float close_ico_x = close_txt_x - 12.0f - 34.0f;
@@ -657,7 +659,7 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
     xmb_draw_ps_btn(fb, sel_ico_x, foot_y, p->enter_cross);
     xmb_draw_text(fb, ft, XMB_FONT_REG_22, sel_txt_x, foot_y + 4.0f, xmb_argb(255, 138, 143, 152), "Select", 0.0f);
     xmb_draw_ps_btn(fb, close_ico_x, foot_y, !p->enter_cross);
-    xmb_draw_text(fb, ft, XMB_FONT_REG_22, close_txt_x, foot_y + 4.0f, xmb_argb(255, 138, 143, 152), "Close", 0.0f);
+    xmb_draw_text(fb, ft, XMB_FONT_REG_22, close_txt_x, foot_y + 4.0f, xmb_argb(255, 138, 143, 152), close, 0.0f);
   }
 }
 

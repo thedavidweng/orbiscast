@@ -622,13 +622,13 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     st->rec_seconds = json_get_u64(buf, "recording_seconds", 0);
   }
   if (http_request(port, "GET", "/config.json", buf, sizeof(buf)) == 0) {
-    st->height = (int)json_get_u64(buf, "height", 720);
     st->fps = (int)json_get_u64(buf, "fps", 60);
     st->profile_changing = json_get_bool(buf, "profile_changing", 0);
-    st->fps_changing = json_get_bool(buf, "fps_changing", 0);
-    st->bitrate_kbps = (int)json_get_u64(buf, "bitrate_kbps", 4500);
     st->bitrate_max_kbps = (int)json_get_u64(buf, "bitrate_max_kbps", 15000);
     st->bitrate_changing = json_get_bool(buf, "bitrate_changing", 0);
+    /* Until a change lands, keep showing the value the user picked. */
+    if (!st->profile_changing) st->height = (int)json_get_u64(buf, "height", 720);
+    if (!st->bitrate_changing) st->bitrate_kbps = (int)json_get_u64(buf, "bitrate_kbps", 4500);
     st->res_count = 0;
     const char *rp = strstr(buf, "\"resolutions\":[");
     if (rp) {
@@ -640,22 +640,6 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
           unsigned long v = strtoul(rp, &end, 10);
           if (v > 0) st->resolutions[st->res_count++] = (int)v;
           rp = end ? end : rp + 1;
-        } else {
-          break;
-        }
-      }
-    }
-    st->fps_count = 0;
-    const char *fp = strstr(buf, "\"fps_options\":[");
-    if (fp) {
-      fp += 15;
-      while (*fp && *fp != ']' && st->fps_count < 2) {
-        while (*fp == ' ' || *fp == ',') fp++;
-        if (*fp >= '0' && *fp <= '9') {
-          char *end = NULL;
-          unsigned long v = strtoul(fp, &end, 10);
-          if (v > 0) st->fps_options[st->fps_count++] = (int)v;
-          fp = end ? end : fp + 1;
         } else {
           break;
         }
@@ -699,16 +683,17 @@ static void *poller_main(void *arg) {
     oc_state_t tmp;
     pthread_mutex_lock(&pl->mu);
     tmp = pl->state;
+    pl->wake_now = 0;
     pthread_mutex_unlock(&pl->mu);
 
     poll_daemon(pl->port, &tmp);
 
     pthread_mutex_lock(&pl->mu);
     pl->state = tmp;
-    pl->wake_now = 0;
     pthread_mutex_unlock(&pl->mu);
 
-    for (int i = 0; i < 30 && !pl->stop && !pl->wake_now; i++) {
+    int naps = tmp.profile_changing || tmp.bitrate_changing ? 4 : 30;
+    for (int i = 0; i < naps && !pl->stop && !pl->wake_now; i++) {
       usleep(50000);
     }
   }
@@ -1116,6 +1101,8 @@ int main(void) {
   float list_shift_x = 0.0f;
   float list_alpha = 1.0f;
   float toast_alpha = 0.0f;
+  int menu_shown = 0, menu_action = ACT_NONE, menu_item = 0;
+  float menu_item_anim = 0.0f, menu_open = 0.0f;
 
   char toast[160] = "";
   uint64_t toast_until = 0;
@@ -1227,6 +1214,35 @@ int main(void) {
         if (fire_dir != 0 || (pressed & enter_mask)) {
           force_redraw = 2;
         }
+        if (menu_shown) {
+          int values[OC_MAX_OPTIONS], current;
+          int n = oc_options(&st, menu_action, values, &current);
+          if (fire_dir == 3 && menu_item > 0) menu_item--;
+          if (fire_dir == 4 && menu_item + 1 < n) menu_item++;
+          if ((pressed & (cancel_mask | enter_mask)) || fire_dir == 1) menu_shown = 0;
+          if ((pressed & enter_mask) && menu_item < n && menu_item != current) {
+            int bitrate = menu_action == ACT_SWITCH_BITRATE;
+            char path[64], resp[512];
+            snprintf(path, sizeof(path), bitrate ? "/capture/bitrate?kbps=%d" : "/capture/profile?height=%d", values[menu_item]);
+            if (http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp)) == 0) {
+              pthread_mutex_lock(&poller.mu);
+              if (bitrate) {
+                poller.state.bitrate_kbps = values[menu_item];
+                poller.state.bitrate_changing = 1;
+              } else {
+                poller.state.height = values[menu_item];
+                poller.state.profile_changing = 1;
+              }
+              poller.wake_now = 1;
+              pthread_mutex_unlock(&poller.mu);
+            } else {
+              snprintf(toast, sizeof(toast), bitrate ? "Couldn't change bitrate." : "Couldn't change resolution.");
+              toast_until = now + 4500;
+            }
+          }
+          fire_dir = 0;
+          pressed = 0;
+        }
         if (fire_dir == 1 && cat > 0) {
           cat--;
           item = 0;
@@ -1268,33 +1284,12 @@ int main(void) {
               snprintf(toast, sizeof(toast), "%s", st.recording ? "Recording stopped." : "Recording started.");
               toast_until = now + 4500;
               poller.wake_now = 1;
-            } else if (cur->action_id == ACT_SWITCH_RES) {
-              int next_h = oc_next_resolution(&st);
-              char path[64];
-              snprintf(path, sizeof(path), "/capture/profile?height=%d", next_h);
-              int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
-              snprintf(toast, sizeof(toast), rc == 0 ? "Switching to %dp\xe2\x80\xa6" : "Couldn't change resolution.", next_h);
-              toast_until = now + 4500;
-              poller.wake_now = 1;
-            } else if (cur->action_id == ACT_SWITCH_FPS) {
-              int next_f = oc_next_fps(&st);
-              char path[64];
-              snprintf(path, sizeof(path), "/capture/fps?fps=%d", next_f);
-              int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
-              snprintf(toast, sizeof(toast), rc == 0 ? "Switching to %d fps\xe2\x80\xa6" : "Couldn't change frame rate.", next_f);
-              toast_until = now + 4500;
-              poller.wake_now = 1;
-            } else if (cur->action_id == ACT_SWITCH_BITRATE) {
-              int next_b = oc_next_bitrate_preset(st.bitrate_kbps, st.bitrate_max_kbps);
-              char path[64];
-              snprintf(path, sizeof(path), "/capture/bitrate?kbps=%d", next_b);
-              int rc = http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp));
-              if (rc == 0)
-                snprintf(toast, sizeof(toast), "Switching bitrate to %.1f Mbps\xe2\x80\xa6", (double)next_b / 1000.0);
-              else
-                snprintf(toast, sizeof(toast), "Couldn't change bitrate.");
-              toast_until = now + 4500;
-              poller.wake_now = 1;
+            } else if (cur->action_id == ACT_SWITCH_RES || cur->action_id == ACT_SWITCH_BITRATE) {
+              int values[OC_MAX_OPTIONS];
+              menu_action = cur->action_id;
+              (void)oc_options(&st, menu_action, values, &menu_item);
+              menu_item_anim = (float)menu_item;
+              menu_shown = 1;
             } else if (cur->action_id == ACT_SIGNIN_TWITCH || cur->action_id == ACT_SIGNIN_YOUTUBE) {
               int is_yt = (cur->action_id == ACT_SIGNIN_YOUTUBE);
               pthread_mutex_lock(&signin.mu);
@@ -1378,6 +1373,11 @@ int main(void) {
     item_anim += ((float)item - item_anim) * k_item;
     if (fabsf((float)item - item_anim) < 0.002f) item_anim = (float)item;
 
+    menu_item_anim += ((float)menu_item - menu_item_anim) * k_item;
+    if (fabsf((float)menu_item - menu_item_anim) < 0.002f) menu_item_anim = (float)menu_item;
+    menu_open += ((float)menu_shown - menu_open) * k_item;
+    if (fabsf((float)menu_shown - menu_open) < 0.002f) menu_open = (float)menu_shown;
+
     float scroll_target = item > 3 ? (float)(item - 3) : 0.0f;
     scroll_anim += (scroll_target - scroll_anim) * k_item;
     if (fabsf(scroll_target - scroll_anim) < 0.002f) scroll_anim = scroll_target;
@@ -1425,10 +1425,15 @@ int main(void) {
     rp.signin_url = si_url;
     rp.signin_code = si_code;
     rp.signin_wait = si_wait;
+    rp.menu_action = menu_action;
+    rp.menu_item_anim = menu_item_anim;
+    rp.menu_open = menu_open;
 
     int animating = (fabsf((float)cat - cat_anim) > 0.001f ||
                      fabsf((float)item - item_anim) > 0.001f ||
                      fabsf(scroll_target - scroll_anim) > 0.001f ||
+                     fabsf((float)menu_item - menu_item_anim) > 0.001f ||
+                     fabsf((float)menu_shown - menu_open) > 0.001f ||
                      fabsf(list_shift_x) > 0.1f ||
                      list_alpha < 0.995f ||
                      fabsf(toast_target - toast_alpha) > 0.005f);

@@ -29,3 +29,9 @@ On PS4, `libSceAvcap` (`sceVshAvcapOpenVideoEx`) selects capture resolution and 
 - Base/Slim PS4 users can drop to `360p30` / `540p30` / `720p30` and 1.0–2.5 Mbps for slow uploads without risking an unpermitted 1080p open; PS4 Pro users automatically unlock `1080p` (`30/60 fps`).
 - Bitrate adjustments on PS4 take effect immediately via `SetInfo(5)` without reopening `libSceAvcap` or interrupting capture.
 - Resolution, frame rate, and bitrate controls stay uniform across Web Studio, App Home (native XMB and web), and the in-game Quick Menu.
+
+## Amendment: no 30 fps on PS4
+
+On a non-Pro PS4 with firmware 9.00, `OpenVideoEx` refused the 30 fps profiles `13`, `14` and `15` with `0x80a7000a`, and OrbisCast stopped. Setting the source-mode field (`+0x58 = 0xff`) did not help. Profile `19` with the frame-rate fields set to 30 opened, but still produced 60 frames per second.
+
+PS4 therefore captures at 60 fps only and does not offer `/capture/fps`. PS5 keeps the option because it uses a different encoder API. Bring it back on PS4 only with a request that really captures at 30 fps.

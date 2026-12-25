@@ -46,14 +46,14 @@ int ps4_capture_width_for_height(int height) {
 }
 
 int ps4_capture_avcap_profile_id(int height, int fps) {
-  if (!ps4_capture_fps_valid(fps)) {
+  if (fps != 60) {
     return -1;
   }
   switch (height) {
-    case 360: return fps == 30 ? 13 : 17;
-    case 540: return fps == 30 ? 14 : 18;
-    case 720: return fps == 30 ? 15 : 19;
-    case 1080: return fps == 30 ? 16 : 20;
+    case 360: return 17;
+    case 540: return 18;
+    case 720: return 19;
+    case 1080: return 20;
     default: return -1;
   }
 }

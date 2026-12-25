@@ -185,11 +185,10 @@ static void test_capture_profile_and_width(void)
 
     const int heights[] = {360, 540, 720, 1080};
     const int widths[] = {640, 960, 1280, 1920};
-    const int prof30[] = {13, 14, 15, 16};
     const int prof60[] = {17, 18, 19, 20};
     for (size_t i = 0; i < sizeof(heights) / sizeof(heights[0]); i++) {
         assert(ps4_capture_width_for_height(heights[i]) == widths[i]);
-        assert(ps4_capture_avcap_profile_id(heights[i], 30) == prof30[i]);
+        assert(ps4_capture_avcap_profile_id(heights[i], 30) == -1);
         assert(ps4_capture_avcap_profile_id(heights[i], 60) == prof60[i]);
     }
     assert(ps4_capture_width_for_height(0) == 0);
@@ -246,10 +245,9 @@ static void expect_request_case(int height, int fps, int profile_id,
 
 static void test_capture_build_ps4_request(void)
 {
-    expect_request_case(360, 30, 13, 18750u, 150000u, 25u);
+    expect_request_case(360, 60, 17, 9375u, 75000u, 25u);
     expect_request_case(540, 60, 18, 9375u, 75000u, 25u);
     expect_request_case(720, 60, 19, 9375u, 75000u, 25u);
-    expect_request_case(1080, 30, 16, 18750u, 150000u, 20u);
     expect_request_case(1080, 60, 20, 9375u, 75000u, 20u);
 
     uint32_t req[PS4_CAPTURE_VIDEO_REQUEST_WORDS];
