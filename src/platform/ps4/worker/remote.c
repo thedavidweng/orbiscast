@@ -18,8 +18,12 @@
 #include "platform/ps4/worker/remote.h"
 #include <sys/socket.h>
 
+#ifdef __ELF__
 #define PBS_WORKER_ASM_SECTION \
-  __attribute__((section("pbs_worker_remote"), noinline, used))
+  __attribute__((section("pbs_worker_remote"), noinline, used, minsize))
+#else /* Host tests run the loop in place. */
+#define PBS_WORKER_ASM_SECTION
+#endif
 
 typedef int (*worker_socket_fn)(int, int, int);
 typedef int (*worker_connect_fn)(int, const void *, unsigned);
@@ -28,7 +32,7 @@ typedef long (*worker_send_fn)(int, const void *, unsigned long, int);
 typedef int (*worker_close_fn)(int);
 typedef int (*worker_sleep_fn)(unsigned);
 
-static __attribute__((always_inline)) inline int worker_read_full(
+PBS_WORKER_ASM_SECTION static int worker_read_full(
     worker_recv_fn recv_fn, int fd, void *buffer, unsigned size) {
   unsigned char *out = buffer;
   unsigned done = 0;
@@ -40,7 +44,7 @@ static __attribute__((always_inline)) inline int worker_read_full(
   return 0;
 }
 
-static __attribute__((always_inline)) inline int worker_send_full(
+PBS_WORKER_ASM_SECTION static int worker_send_full(
     worker_send_fn send_fn, int fd, const void *buffer, unsigned size) {
   const unsigned char *in = buffer;
   unsigned done = 0;
@@ -52,12 +56,109 @@ static __attribute__((always_inline)) inline int worker_send_full(
   return 0;
 }
 
-static __attribute__((always_inline)) inline void worker_copy_bytes(
+PBS_WORKER_ASM_SECTION static void worker_copy_bytes(
     void *destination, const void *source, unsigned size) {
   volatile unsigned char *out = (volatile unsigned char *)destination;
   const volatile unsigned char *in =
       (const volatile unsigned char *)source;
   for (unsigned i = 0; i < size; ++i) out[i] = in[i];
+}
+
+typedef long (*worker_avcap_fn)(uint64_t, uint64_t, uint64_t, uint64_t,
+                                uint64_t, uint64_t);
+
+/* What this process holds in SceRemotePlay on the daemon's behalf. */
+typedef struct {
+  int held;      /* one Avcap reference and the buffer */
+  int requested; /* StaticInfo(21) is set for us */
+  int started;
+  uint64_t handle;
+  void *buffer;
+} worker_session;
+
+static __attribute__((always_inline)) inline int worker_avcap(
+    uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2) {
+  return (int)((worker_avcap_fn)(uintptr_t)fn)(a0, a1, a2, 0, 0, 0);
+}
+
+PBS_WORKER_ASM_SECTION static int worker_remote_play_active(
+    const pbs_worker_remote_ctx *ctx) {
+  volatile unsigned char active = 0;
+  if (!ctx->fn_rp_status ||
+      worker_avcap(ctx->fn_rp_status, (uint64_t)(uintptr_t)&active, 0, 0) < 0)
+    return 0;
+  return active != 0;
+}
+
+PBS_WORKER_ASM_SECTION static int worker_close_video(
+    const pbs_worker_remote_ctx *ctx, worker_session *s) {
+  int failed = 0;
+  if (s->started) failed = worker_avcap(ctx->fn_stop, s->handle, 0, 0);
+  s->started = 0;
+  if (s->handle) {
+    int rc = worker_avcap(ctx->fn_close_video, s->handle, 0, 0);
+    if (rc < 0) failed = rc;
+  }
+  s->handle = 0;
+  return failed < 0 ? failed : 0;
+}
+
+/* The only way a session ends. Every step runs even if an earlier one failed:
+ * whatever is skipped here stays in SceRemotePlay until the console restarts. */
+PBS_WORKER_ASM_SECTION static int worker_release(
+    const pbs_worker_remote_ctx *ctx, worker_session *s, int keep_request) {
+  int failed = worker_close_video(ctx, s);
+  if (!s->held) return failed;
+  /* The request is global to the console. Once a Remote Play session runs, it
+   * belongs to that session and clearing it would cut the session off. */
+  if (s->requested && !keep_request && !worker_remote_play_active(ctx)) {
+    volatile uint32_t none = 0;
+    int rc = worker_avcap(ctx->fn_set_static, 0x15, (uint64_t)(uintptr_t)&none, 4);
+    if (rc < 0) failed = rc;
+  }
+  s->requested = 0;
+  int rc = worker_avcap(ctx->fn_term, 0, 0, 0);
+  if (rc < 0) failed = rc;
+  s->held = 0;
+  ((void (*)(void *))(uintptr_t)ctx->fn_free)(s->buffer);
+  s->buffer = 0;
+  return failed;
+}
+
+PBS_WORKER_ASM_SECTION static int64_t worker_acquire(
+    const pbs_worker_remote_ctx *ctx, worker_session *s) {
+  if (s->held) return -1;
+  if (worker_remote_play_active(ctx)) return PBS_WORKER_RP_ACTIVE;
+  s->buffer = ((void *(*)(unsigned long))(uintptr_t)ctx->fn_malloc)(
+      PBS_WORKER_FRAME_CAPACITY);
+  if (!s->buffer) return -1;
+  int rc = worker_avcap(ctx->fn_init, 0, 0, 0);
+  if (rc < 0) {
+    ((void (*)(void *))(uintptr_t)ctx->fn_free)(s->buffer);
+    s->buffer = 0;
+    return rc;
+  }
+  s->held = 1;
+  volatile uint32_t capture = 3;
+  rc = worker_avcap(ctx->fn_set_static, 0x15, (uint64_t)(uintptr_t)&capture, 4);
+  if (rc < 0) {
+    worker_release(ctx, s, 0);
+    return rc;
+  }
+  s->requested = 1;
+  return (int64_t)(uintptr_t)s->buffer;
+}
+
+PBS_WORKER_ASM_SECTION static int64_t worker_open(
+    const pbs_worker_remote_ctx *ctx, worker_session *s,
+    volatile unsigned char *params) {
+  if (!s->held || s->handle) return -1;
+  volatile uint64_t handle = 0;
+  int rc = worker_avcap(ctx->fn_open, (uint64_t)(uintptr_t)&handle,
+                        (uint64_t)(uintptr_t)params, 0);
+  if (rc < 0) return rc;
+  s->handle = handle;
+  return (int64_t)s->handle;
 }
 
 PBS_WORKER_ASM_SECTION void pbs_worker_remote_main(void *arg) {
@@ -75,6 +176,10 @@ PBS_WORKER_ASM_SECTION void pbs_worker_remote_main(void *arg) {
   volatile unsigned char scratch[PBS_WORKER_WRITE_MAX];
   unsigned char request[PBS_WORKER_REQUEST_SIZE];
   unsigned char reply[PBS_WORKER_REPLY_SIZE];
+  worker_session session;
+  session.held = session.requested = session.started = 0;
+  session.handle = 0;
+  session.buffer = 0;
 
   int fd = -1;
   for (unsigned attempt = 0; attempt < 600; ++attempt) {
@@ -118,6 +223,21 @@ PBS_WORKER_ASM_SECTION void pbs_worker_remote_main(void *arg) {
           (long (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                     uint64_t))(uintptr_t)fn;
       result = (uint64_t)target(a[0], a[1], a[2], a[3], a[4], a[5]);
+    } else if (cmd == PBS_WORKER_CMD_ACQUIRE) {
+      result = (uint64_t)worker_acquire(ctx, &session);
+    } else if (cmd == PBS_WORKER_CMD_OPEN) {
+      result = (uint64_t)worker_open(ctx, &session, scratch);
+    } else if (cmd == PBS_WORKER_CMD_START) {
+      int rc = -1;
+      if (session.handle && !session.started) {
+        rc = worker_avcap(ctx->fn_start, session.handle, 0, 0);
+        session.started = rc >= 0;
+      }
+      result = (uint64_t)(int64_t)rc;
+    } else if (cmd == PBS_WORKER_CMD_CLOSE) {
+      result = (uint64_t)(int64_t)worker_close_video(ctx, &session);
+    } else if (cmd == PBS_WORKER_CMD_RELEASE || cmd == PBS_WORKER_CMD_EXIT) {
+      result = (uint64_t)(int64_t)worker_release(ctx, &session, fn != 0);
     } else if (cmd == PBS_WORKER_CMD_COPY) {
       worker_copy_bytes(&len, request + 0x40, sizeof len);
       if (len > PBS_WORKER_COPY_MAX) len = PBS_WORKER_COPY_MAX;
@@ -141,5 +261,6 @@ PBS_WORKER_ASM_SECTION void pbs_worker_remote_main(void *arg) {
       if (worker_send_full(send_fn, fd, (const void *)(uintptr_t)fn, len)) break;
     if (cmd == PBS_WORKER_CMD_EXIT) break;
   }
+  worker_release(ctx, &session, 0);
   close_fn(fd);
 }

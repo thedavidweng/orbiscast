@@ -1,30 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+/* PS4 Avcap capture. The service only admits SceRemotePlay as a client, so
+ * every call runs on a worker thread inside that process, and the worker owns
+ * what the calls take (platform/ps4/worker/remote.h). */
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
+#define PBS_PS4_BUSY ((int)0x80a70008) /* Remote Play has the encoder */
+
+/* Start the worker. Takes nothing from Remote Play. PBS_PS4_BUSY when a Remote
+ * Play session is already running. */
 int pbs_ps4_capture_begin(FILE *log);
-void pbs_ps4_capture_end(void);
-int pbs_ps4_init(void);
-int pbs_ps4_term(void);
-int pbs_ps4_open(void **handle, const void *params);
-int pbs_ps4_start(void *handle);
-int pbs_ps4_stop(void *handle);
-int pbs_ps4_close(void *handle);
-int pbs_ps4_info(void *handle, unsigned type, void *out, size_t size);
+/* Release the session and end the worker. 0 when everything was given back. */
+int pbs_ps4_capture_end(void);
+
+/* Take the capture session, the one thing Remote Play has to share. */
+int pbs_ps4_acquire(void);
+/* Give it back. yield: Remote Play has just taken over, so leave the global
+ * capture request to it. */
+int pbs_ps4_release(int yield);
+
+int pbs_ps4_open(const uint32_t *params, size_t size);
+int pbs_ps4_start(void);
+int pbs_ps4_close(void);
+int pbs_ps4_read(void *out, size_t size, void *info);
+int pbs_ps4_info(unsigned type, void *out, size_t size);
+int pbs_ps4_keyframe(void);
+int pbs_ps4_set_bitrate(int bitrate_kbps, int fps);
 /* Read the current system capture request without changing it. */
 int pbs_ps4_static_info(unsigned type, void *out, size_t size);
-/* Optional ShellCore read-only observation; -1 if not exported/available.
- * Native SceShellCore uses sceShellCoreUtilGetRemotePlayStatus(uint8_t *). */
 int pbs_ps4_remoteplay_status(unsigned char *status);
-/* Safe, read-only SceAvSetting 0x7000 current-output snapshot. The observed
- * value at the native out+0x10 offset is an opaque output descriptor 1..8;
- * it is NOT the VideoOut 0x7001/0x7002 mode ID. */
-int pbs_ps4_output_mode_snapshot(unsigned long long *descriptor,
-                                 unsigned char raw_output[0x28]);
-/* Native RemotePlay reads an output-bus 40-byte snapshot with mode bit1
- * at +0x20. Does not identify capture ownership or fetch screen pixels. */
-int pbs_ps4_videoout_bus_snapshot(unsigned *flags,
-                                  unsigned char raw_output[0x28]);
-int pbs_ps4_read(void *handle, void *out, size_t size, void *info, int flags);
-int pbs_ps4_keyframe(void *handle);
