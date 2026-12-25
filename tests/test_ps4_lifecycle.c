@@ -273,7 +273,8 @@ static void daemon_main(void) {
   } else if (!strcmp(scenario, "stop-rejected")) {
     stream();
     console->reject_stop = 1;
-    CHECK(pbs_ps4_capture_end() == REJECTED); /* reported, and the rest is still given back */
+    /* Reported, and the rest is still given back. */
+    CHECK(pbs_ps4_release(0) == REJECTED && console->references == 0 && console->request == 0);
   } else if (!strcmp(scenario, "remote-play-first")) {
     native_session(1);
     CHECK(pbs_ps4_acquire() == PBS_PS4_BUSY && console->references == 1);

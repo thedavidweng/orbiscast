@@ -19,7 +19,7 @@
 mise run gate
 ```
 
-The gate compiles and runs C11 host tests, runs `ps5/capture.c` against a fake Avcap2 (`tests/test_ps5_capture.c`), runs the PS4 capture lifecycle against a simulated `SceRemotePlay` (`tests/test_ps4_lifecycle.c`), checks C syntax and formatting invariants, and validates the agent-entrypoint layout.
+The gate compiles and runs C11 host tests, runs `ps5/capture.c` against a fake Avcap2 (`tests/test_ps5_capture.c`), runs the PS4 capture lifecycle against a simulated `SceRemotePlay` (`tests/test_ps4_lifecycle.c`, [ADR 0005](docs/adr/0005-worker-owns-capture.md)), checks C syntax and formatting invariants, and validates the agent-entrypoint layout.
 
 ## Testing on a console
 

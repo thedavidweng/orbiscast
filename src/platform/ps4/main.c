@@ -81,6 +81,8 @@ static int oc_check_console_shutdown(FILE *log) {
 #include <ps4/kernel.h>
 
 #define PBS_PS4_DATA_ROOT "/data/pbs"
+/* Covers a viewer that reconnects, so it does not reopen the encoder. */
+#define IDLE_RELEASE_MS 5000u
 #define PBS_PS4_CAPTURE_DIR PBS_PS4_DATA_ROOT "/ps4"
 /* FW11 ReadVideo(flags=0) can loop indefinitely on repeated positive event
  * wakeups with an empty producer ring. Native stop/close from another thread
@@ -229,7 +231,7 @@ capture_open:
     fprintf(log, "Acquire -> %08x\n", rc);
     if (rc == PBS_PS4_BUSY && server_ready) {
       rp_standby = 1;
-      goto standby;
+      goto wait;
     }
     if (rc < 0) {
       if (!server_ready) {
@@ -278,7 +280,7 @@ capture_open:
   fprintf(log, "OpenVideoEx profile=%u -> %08x\n", params[2], rc);
   if ((rc == PBS_PS4_BUSY || (rp_standby && (uint32_t)rc == 0x80a7000au)) && server_ready) {
     rp_standby = 1;
-    goto standby;
+    goto wait;
   }
   if (rc < 0) {
     if (!server_ready && !startup_notified) {
@@ -340,7 +342,8 @@ capture_open:
     goto capture_retry;
   }
   pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);
-  if (pbs_h264_server_start_at_rate(port, width, height, fps, sps, sps_len, pps, pps_len)) {
+  if (pbs_h264_server_resume(width, height, fps, sps, (size_t)sps_len, pps, (size_t)pps_len) &&
+      pbs_h264_server_start_at_rate(port, width, height, fps, sps, sps_len, pps, pps_len)) {
     if (!server_ready && !startup_notified) {
       ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_HTTP, 0, 0, port, port + PBS_H264_PORT_SCAN - 1);
       startup_notified = 1;
@@ -388,10 +391,17 @@ capture_open:
   int publish_failed = 0;
   size_t min_packet = SIZE_MAX, max_packet = 0;
   uint64_t next_shutdown_check = began + 500;
+  uint64_t last_wanted = began;
+  int idle = 0;
   while (pbs_h264_server_running() && !oc_shutdown_requested && (!deadline || milliseconds() < deadline)) {
     if (milliseconds() >= next_shutdown_check) {
       if (oc_check_console_shutdown(log)) break;
       next_shutdown_check = milliseconds() + 500;
+      if (pbs_h264_server_wanted()) last_wanted = milliseconds();
+      if (milliseconds() - last_wanted >= IDLE_RELEASE_MS) {
+        idle = 1;
+        break;
+      }
     }
     if (pbs_h264_take_keyframe_request()) {
       fprintf(log, "Keyframe request\n");
@@ -510,9 +520,13 @@ capture_open:
   fprintf(log, "transport_packets=%llu video_pixels=UNVERIFIED_NEEDS_FFMPEG publish_failed=%d\n",
           (unsigned long long)overall_packets, publish_failed);
   if (publish_failed) { status = 1; goto cleanup; }
+  if (idle) {
+    fprintf(log, "Nobody needs the picture; releasing the capture\n");
+    goto wait;
+  }
   if (!needs_restart) goto cleanup;
 capture_retry:
-  if (rp_standby) goto standby;
+  if (rp_standby) goto wait;
   {
     int close_rc = pbs_ps4_close();
     fprintf(log, "Close -> %08x\n", close_rc);
@@ -620,26 +634,42 @@ capture_retry:
   pbs_h264_discontinuity();
   usleep(150000);
   goto capture_open;
-standby: {
-  /* Hold nothing while Remote Play has the console, then start over. */
+wait: {
+  /* Hold nothing in SceRemotePlay while Remote Play has the console or nobody
+   * needs the picture, then start over from the capture session. */
   if (acquired) {
-    int release_rc = pbs_ps4_release(1);
+    int release_rc = pbs_ps4_release(rc == PBS_PS4_BUSY);
     acquired = 0;
-    fprintf(log, "Standby release -> %08x\n", release_rc);
+    fprintf(log, "Release -> %08x\n", release_rc);
     if (release_rc < 0)
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", release_rc, 0, "Avcap release failed for Remote Play");
+      pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", release_rc, 0, "Avcap release failed while pausing capture");
   }
-  ps4_rtmp_bridge_set_standby(1);
+  if (rp_standby) ps4_rtmp_bridge_set_standby(1);
   pbs_h264_discontinuity();
-  while (pbs_h264_server_running() && (!deadline || milliseconds() < deadline)) {
-    if (oc_check_console_shutdown(log)) break;
-    for (int w = 0; w < 5 && pbs_h264_server_running() && !oc_shutdown_requested; w++) usleep(200000);
+  retries = 0;
+  for (unsigned tick = 1; pbs_h264_server_running() && (!deadline || milliseconds() < deadline); ++tick) {
+    usleep(200000);
+    if (oc_shutdown_requested || (tick % 5 == 0 && oc_check_console_shutdown(log))) break;
+    if (!rp_standby) {
+      if (pbs_h264_server_wanted()) goto capture_open;
+      continue;
+    }
     unsigned char native_rp = 1;
-    if (pbs_ps4_remoteplay_status(&native_rp) >= 0 && !native_rp) goto capture_open;
+    if (tick % 5 || pbs_ps4_remoteplay_status(&native_rp) < 0 || native_rp) continue;
+    if (pbs_h264_server_wanted()) goto capture_open;
+    rp_standby = 0;
+    ps4_rtmp_bridge_set_standby(0);
   }
-  ps4_rtmp_bridge_set_standby(0);
+  status = 0;
 }
 cleanup:
+  /* First: whatever hangs below, Remote Play already has everything back. */
+  rc = pbs_ps4_capture_end();
+  fprintf(log, "Capture end -> %08x\n", rc);
+  if (rc < 0) {
+    pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", rc, 0, "SceRemotePlay did not confirm the release");
+    status = 1;
+  }
   if (!server_ready && !startup_notified && status != 0) {
     ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_GENERIC, 0, 0, 0, 0);
     startup_notified = 1;
@@ -649,12 +679,6 @@ cleanup:
   pbs_h264_server_stop();
   pbs_h264_server_wait();
   pbs_video_free(frame, 0x200000);
-  int end_rc = pbs_ps4_capture_end();
-  fprintf(log, "Capture end -> %08x\n", end_rc);
-  if (end_rc < 0) {
-    pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", end_rc, 0, "SceRemotePlay did not confirm the release");
-    status = 1;
-  }
   fprintf(log, "exit=%d\n", status);
   /* The SUMMARY names the first problem (usually the root cause) and is the
    * last thing a reader needs from the compact index. */

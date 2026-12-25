@@ -21,4 +21,4 @@ That hid a real defect. The daemon takes an Avcap reference inside `SceRemotePla
 
 - A release needs only this repository and the builder image.
 - `tests/test_ps4_lifecycle.c` runs the real capture lifecycle in the gate.
-- The capture state still lives inside `SceRemotePlay`. If the daemon is killed or crashes, nothing releases it. This decision does not fix that.
+- The capture state still lives inside `SceRemotePlay`. If the daemon is killed or crashes, nothing releases it. This decision does not fix that; [0005](0005-worker-owns-capture.md) does.
