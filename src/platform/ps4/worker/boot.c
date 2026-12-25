@@ -22,26 +22,19 @@ typedef struct {
   intptr_t fn_munmap;
 } pbs_ps4_worker_placement;
 
-static pbs_worker_link boot_link = {.listen_fd = -1, .fd = -1};
-static int boot_active;
-
-static long hook_call(intptr_t fn, const uint64_t args[6]) {
-  int64_t value = 0;
-  if (pbs_worker_link_call(&boot_link, (uint64_t)fn, args, &value, 4000))
-    return PBS_CALL_TIMEOUT;
-  return (long)value;
-}
-
-static int hook_read(intptr_t addr, void *out, size_t len) {
-  if (!len || len > PBS_WORKER_COPY_MAX) return -1;
-  return pbs_worker_link_copy(&boot_link, (uint64_t)addr, out, (uint32_t)len,
-                              4000);
-}
-
-static int hook_write(intptr_t addr, const void *in, size_t len) {
-  if (!len || len > PBS_WORKER_WRITE_MAX) return -1;
-  return pbs_worker_link_write(&boot_link, (uint64_t)addr, in, (uint32_t)len,
-                               4000);
+/* FW11 RemotePlay imports this from libSceShellCoreUtil, but the provider
+ * module is libSceSystemService. */
+intptr_t pbs_ps4_remote_play_status_fn(pid_t pid) {
+  static const char *const modules[] = {
+      "libSceSystemService.sprx", "libSceSystemService",
+      "libSceShellCoreUtil.sprx", "libSceShellCoreUtil",
+      "libSceShellCoreUtil.prx",  "SceShellCoreUtil",
+      "Sce.Vsh.ShellCoreUtilWrapper.dll.sprx"};
+  for (size_t i = 0; i < sizeof modules / sizeof modules[0]; ++i) {
+    intptr_t fn = pbs_resolve_in(pid, modules[i], "sceShellCoreUtilGetRemotePlayStatus");
+    if (fn) return fn;
+  }
+  return 0;
 }
 
 static intptr_t resolve_first(pbs_inject_t *ctx, FILE *log,
@@ -229,20 +222,20 @@ static void pbs_ps4_worker_place_release(pbs_inject_t *ctx,
   memset(placement, 0, sizeof *placement);
 }
 
-int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
-  if (!ctx || !log || !ctx->attached || !ctx->firmware || boot_active) return -1;
+int pbs_ps4_worker_boot(pbs_inject_t *ctx, pbs_worker_link *link, FILE *log) {
+  if (!ctx->attached || !ctx->firmware) return -1;
   const size_t blob =
       (size_t)(__stop_pbs_worker_remote - __start_pbs_worker_remote);
   if (blob < 32 || blob > 0x1000u) {
     fprintf(log, "worker boot: bad blob size %zu\n", blob);
     return -1;
   }
-  if (pbs_worker_link_open(&boot_link, 0)) {
+  if (pbs_worker_link_open(link, 0)) {
     fprintf(log, "worker boot: listener failed\n");
     return -1;
   }
   fprintf(log, "worker boot: listening port=%u cookie=%08x blob=%zu\n",
-          boot_link.port, boot_link.cookie, blob);
+          link->port, link->cookie, blob);
 
   static const char *const thread_names[] = {"pthread_create",
                                              "scePthreadCreate", NULL};
@@ -258,8 +251,7 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
   static const char *const mmap_names[] = {"mmap", NULL};
   static const char *const munmap_names[] = {"munmap", "sceKernelMunmap", NULL};
   static const char *const mprotect_names[] = {"mprotect", NULL};
-  unsigned worker_caps = ctx->firmware->worker_caps;
-  if (!worker_caps) worker_caps = PBS_PS4_WORKER_CAVE_LEGACY;
+  const unsigned worker_caps = ctx->firmware->worker_caps;
   intptr_t fn_mmap = 0, fn_munmap = 0, fn_mprotect = 0;
   if (worker_caps & PBS_PS4_WORKER_MMAP) {
     fn_mmap = resolve_first(ctx, log, mmap_names, "mmap");
@@ -275,28 +267,47 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
   intptr_t fn_close = resolve_first(ctx, log, close_names, "close");
   intptr_t fn_setopt = resolve_first(ctx, log, setopt_names, "setsockopt");
   intptr_t fn_sleep = resolve_first(ctx, log, sleep_names, "usleep");
-  if (!fn_detach || !fn_create || !fn_socket || !fn_connect || !fn_recv ||
+  /* The read buffer comes from the libc the worker has always used. */
+  intptr_t fn_malloc = pbs_resolve_in(ctx->pid, "libSceLibcInternal.sprx", "malloc");
+  intptr_t fn_free = pbs_resolve_in(ctx->pid, "libSceLibcInternal.sprx", "free");
+  intptr_t fn_avcap[7];
+  static const char *const avcap_names[7] = {
+      "sceVshAvcapInit", "sceVshAvcapTerm", "sceVshAvcapSetStaticInfo",
+      "sceVshAvcapOpenVideoEx", "sceVshAvcapStart", "sceVshAvcapStop",
+      "sceVshAvcapClose"};
+  int avcap_missing = 0;
+  for (int i = 0; i < 7; ++i) {
+    fn_avcap[i] = pbs_resolve_in(ctx->pid, "libSceAvcap.sprx", avcap_names[i]);
+    if (!fn_avcap[i]) {
+      fprintf(log, "worker boot: %s unresolved\n", avcap_names[i]);
+      avcap_missing = 1;
+    }
+  }
+  if (avcap_missing || !fn_malloc || !fn_free || !fn_detach || !fn_create ||
+      !fn_socket || !fn_connect || !fn_recv ||
       !fn_send || !fn_close || !fn_sleep || !fn_setopt ||
       ((worker_caps & PBS_PS4_WORKER_MMAP) &&
        (!fn_mmap || !fn_munmap || !fn_mprotect))) {
     fprintf(log, "worker boot: missing target exports\n");
-    pbs_worker_link_close(&boot_link);
+    pbs_worker_link_close(link);
     return -1;
   }
 
   const size_t context_off = (blob + 0xfu) & ~(size_t)0xfu;
   pbs_ps4_worker_placement placement;
-  if (pbs_ps4_worker_place(ctx, log, blob + 0x100u, worker_caps, fn_mmap,
+  if (pbs_ps4_worker_place(ctx, log, context_off + sizeof(pbs_worker_remote_ctx), worker_caps, fn_mmap,
                            fn_munmap, &placement)) {
     fprintf(log, "worker boot: no valid worker placement\n");
-    pbs_worker_link_close(&boot_link);
+    pbs_worker_link_close(link);
     return -1;
   }
   const intptr_t map = placement.entry;
+  const intptr_t entry =
+      map + ((const unsigned char *)pbs_worker_remote_main - __start_pbs_worker_remote);
   const int mapped = placement.mapped;
   const intptr_t arg = map + (intptr_t)context_off;
   long rc = 0;
-  fprintf(log, "worker boot: worker entry=%p ctx=%p%s\n", (void *)map,
+  fprintf(log, "worker boot: worker entry=%p ctx=%p%s\n", (void *)entry,
           (void *)arg, mapped ? " (mmap)" : " (code cave)");
 
   pbs_worker_remote_ctx remote;
@@ -308,13 +319,25 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
   remote.fn_close = (uint64_t)fn_close;
   remote.fn_sleep = (uint64_t)fn_sleep;
   remote.fn_setsockopt = (uint64_t)fn_setopt;
-  remote.cookie = boot_link.cookie;
-  pbs_ps4_worker_addr(remote.addr, boot_link.port);
+  remote.fn_malloc = (uint64_t)fn_malloc;
+  remote.fn_free = (uint64_t)fn_free;
+  remote.fn_init = (uint64_t)fn_avcap[0];
+  remote.fn_term = (uint64_t)fn_avcap[1];
+  remote.fn_set_static = (uint64_t)fn_avcap[2];
+  remote.fn_open = (uint64_t)fn_avcap[3];
+  remote.fn_start = (uint64_t)fn_avcap[4];
+  remote.fn_stop = (uint64_t)fn_avcap[5];
+  remote.fn_close_video = (uint64_t)fn_avcap[6];
+  remote.fn_rp_status = (uint64_t)pbs_ps4_remote_play_status_fn(ctx->pid);
+  if (!remote.fn_rp_status)
+    fprintf(log, "worker boot: Remote Play status getter unavailable\n");
+  remote.cookie = link->cookie;
+  pbs_ps4_worker_addr(remote.addr, link->port);
   if (pbs_inject_write_at(ctx, map, __start_pbs_worker_remote, blob) ||
       pbs_inject_write_at(ctx, arg, &remote, sizeof remote)) {
     fprintf(log, "worker boot: copy failed\n");
     pbs_ps4_worker_place_release(ctx, &placement);
-    pbs_worker_link_close(&boot_link);
+    pbs_worker_link_close(link);
     return -1;
   }
   if (mapped) {
@@ -326,14 +349,14 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
       fprintf(log, "worker boot: mmap RW->RX failed rc=%016llx\n",
               (unsigned long long)protect_rc);
       pbs_ps4_worker_place_release(ctx, &placement);
-      pbs_worker_link_close(&boot_link);
+      pbs_worker_link_close(link);
       return -1;
     }
     fprintf(log, "worker boot: mmap RX %p\n", (void *)map);
   }
   rc = pbs_inject_call_fast(ctx, fn_create,
                             (uint64_t[6]){(uint64_t)(ctx->scratch + BOOT_THREAD_OFF), 0,
-                                          (uint64_t)map, (uint64_t)arg, 0, 0});
+                                          (uint64_t)entry, (uint64_t)arg, 0, 0});
   if (rc == PBS_CALL_TIMEOUT || (int32_t)rc != 0) {
     fprintf(log, "worker boot: pthread_create rc=%016llx\n",
             (unsigned long long)rc);
@@ -344,7 +367,7 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
     } else {
       pbs_ps4_worker_place_release(ctx, &placement);
     }
-    pbs_worker_link_close(&boot_link);
+    pbs_worker_link_close(link);
     return -1;
   }
   uint64_t thread = 0;
@@ -352,47 +375,26 @@ int pbs_ps4_worker_boot(pbs_inject_t *ctx, FILE *log) {
                                              &thread, sizeof thread);
   fprintf(log, "worker boot: thread created, detaching\n");
   pbs_inject_end(ctx);
-  if (pbs_worker_link_accept(&boot_link, 5000)) {
+  if (pbs_worker_link_accept(link, 5000)) {
     /* The context lives in the r-x cave page and is read-only to the worker:
      * there are no in-target progress markers to read back. A successful
      * socket accept is the only proof that the thread started and connected. */
     fprintf(log, "worker boot: worker did not connect (ctx read-only, no markers)\n");
     fprintf(log, "worker boot: SceRemotePlay pid=%d after failed accept\n",
             (int)pbs_find_pid("SceRemotePlay"));
-    pbs_worker_link_close(&boot_link);
+    pbs_worker_link_close(link);
     return -1;
   }
-  fprintf(log, "worker boot: connected, installing hooks\n");
-  pbs_inject_set_worker_hooks(hook_call, hook_read, hook_write);
-  ctx->worker = 1; /* Even failed setup must retain the detached owner. */
-  boot_active = 1;
   int64_t detach_result = -1;
   if (thread_read_failed || !thread ||
-      pbs_worker_link_call(&boot_link, (uint64_t)fn_detach,
+      pbs_worker_link_call(link, (uint64_t)fn_detach,
                            (uint64_t[6]){thread,0,0,0,0,0}, &detach_result, 4000) ||
       detach_result != 0) {
     fprintf(log, "worker boot: pthread_detach failed result=%lld\n",
             (long long)detach_result);
+    pbs_worker_link_close(link);
     return -1;
   }
-  fprintf(log, "worker boot: pthread resources release automatically on exit\n");
-  uint64_t scratch = 0;
-  if (pbs_worker_link_scratch(&boot_link, &scratch)) {
-    fprintf(log, "worker boot: scratch handshake failed\n");
-    return -1;
-  }
-  ctx->scratch = (intptr_t)scratch;
-  ctx->scratch_len = PBS_WORKER_WRITE_MAX;
-  fprintf(log, "worker boot: private scratch=%p size=%zu\n",
-          (void *)ctx->scratch, ctx->scratch_len);
+  fprintf(log, "worker boot: connected\n");
   return 0;
-}
-
-int pbs_ps4_worker_shutdown(void) {
-  if (!boot_active) return 0;
-  int rc = pbs_worker_link_exit(&boot_link);
-  pbs_worker_link_close(&boot_link);
-  pbs_inject_set_worker_hooks(NULL, NULL, NULL);
-  boot_active = 0;
-  return rc;
 }

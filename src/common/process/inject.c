@@ -6,18 +6,6 @@
 #include "platform/ps4/system/credentials.h"
 #include "platform/ps4/system/kernel_write.h"
 
-static pbs_worker_call_hook worker_call_hook;
-static pbs_worker_read_hook worker_read_hook;
-static pbs_worker_write_hook worker_write_hook;
-
-void pbs_inject_set_worker_hooks(pbs_worker_call_hook call,
-                                 pbs_worker_read_hook read,
-                                 pbs_worker_write_hook write) {
-  worker_call_hook = call;
-  worker_read_hook = read;
-  worker_write_hook = write;
-}
-
 #include <errno.h>
 #include <machine/reg.h>
 #include <signal.h>
@@ -223,8 +211,7 @@ static int pb_write(pid_t pid, intptr_t addr, const void *in, size_t len) {
   return rc ? rc : (iod.piod_len == len ? 0 : -1);
 }
 
-static int pb_begin(const char *proc_name, pbs_inject_t *ctx,
-                    intptr_t preferred_page) {
+static int pb_begin(const char *proc_name, pbs_inject_t *ctx) {
   memset(ctx, 0, sizeof *ctx);
   ctx->firmware = pbs_ps4_firmware_find(kernel_get_fw_version());
   if (!ctx->firmware) { errno = ENOTSUP; return -1; }
@@ -270,26 +257,6 @@ static int pb_begin(const char *proc_name, pbs_inject_t *ctx,
   unsigned char probe = 0x5a;
   static const intptr_t scratch_offsets[] = {0x10000, 0x8000, 0x4000, 0x2000};
   static const intptr_t probes[] = {0, 0x800, 0xfff};
-  if (preferred_page > 0) {
-    /* The page validated by the control phase remains mapped in the same
-     * process. Reuse it only if the new RSP still leaves a safe gap above it;
-     * otherwise the target's active stack could overlap the page. */
-    intptr_t limit = (intptr_t)regs.r_rsp - 0x2000;
-    if (preferred_page + 0x1000 <= limit) {
-      int writable = 1;
-      for (size_t i = 0; i < sizeof probes / sizeof probes[0]; ++i) {
-        if (pb_read(ctx->pid, preferred_page + probes[i], &probe, 1) ||
-            pb_write(ctx->pid, preferred_page + probes[i], &probe, 1)) {
-          writable = 0;
-          break;
-        }
-      }
-      if (writable) {
-        ctx->scratch = preferred_page;
-        return 0;
-      }
-    }
-  }
   for (size_t o = 0; o < sizeof scratch_offsets / sizeof scratch_offsets[0]; ++o) {
     intptr_t candidate = (intptr_t)((regs.r_rsp - scratch_offsets[o]) & ~(intptr_t)0xfff);
     if (candidate <= 0) continue;
@@ -315,22 +282,14 @@ static int pb_begin(const char *proc_name, pbs_inject_t *ctx,
 }
 
 int pbs_inject_begin(const char *proc_name, pbs_inject_t *ctx) {
-  (void)pbs_ps4_kernel_write_init(stderr);
-  (void)pbs_ps4_cred_elevate(stderr);
-  return pb_begin(proc_name, ctx, 0);
-}
-
-int pbs_inject_begin_preferred(const char *proc_name, pbs_inject_t *ctx,
-                               intptr_t preferred_page) {
   /* PT_ATTACH is credential-gated on this firmware: adopt the jailbreak
    * identity first (prison0 + rootvnode + uid 0), as ps4debug/MemDBG do. */
   (void)pbs_ps4_kernel_write_init(stderr);
   (void)pbs_ps4_cred_elevate(stderr);
-  return pb_begin(proc_name, ctx, preferred_page);
+  return pb_begin(proc_name, ctx);
 }
 
 int pbs_inject_ensure_stopped(pbs_inject_t *ctx) {
-  if (worker_call_hook) return 0; /* the worker runs while the target is free */
   if (!ctx || !ctx->attached) return -1;
   struct reg regs;
   /* PT_GETREGS succeeds only while the tracee is stopped. A prior
@@ -348,7 +307,6 @@ int pbs_inject_ensure_stopped(pbs_inject_t *ctx) {
 }
 
 int pbs_inject_revalidate_scratch(pbs_inject_t *ctx) {
-  if (worker_call_hook) return 0;
   if (!ctx || !ctx->attached || ctx->scratch <= 0) return -1;
   struct reg regs;
   pid_t reg_pid = ctx->lwp > 0 ? ctx->lwp : ctx->pid;
@@ -366,7 +324,6 @@ int pbs_inject_revalidate_scratch(pbs_inject_t *ctx) {
 }
 
 long pbs_inject_call(pbs_inject_t *ctx, intptr_t fn, const uint64_t args[6]) {
-  if (worker_call_hook) return worker_call_hook(fn, args);
   struct reg bak, jmp;
   if (!ctx || pbs_inject_ensure_stopped(ctx)) return LONG_MIN;
   pid_t reg_pid = ctx->lwp > 0 ? ctx->lwp : ctx->pid;
@@ -408,13 +365,11 @@ long pbs_inject_call(pbs_inject_t *ctx, intptr_t fn, const uint64_t args[6]) {
 }
 
 int pbs_inject_read_at(pbs_inject_t *ctx, intptr_t addr, void *out, size_t len) {
-  if (worker_read_hook) return worker_read_hook(addr, out, len);
   if (!ctx || pbs_inject_ensure_stopped(ctx)) return -1;
   return pb_read(ctx->pid, addr, out, len);
 }
 
 int pbs_inject_write_at(pbs_inject_t *ctx, intptr_t addr, const void *in, size_t len) {
-  if (worker_write_hook) return worker_write_hook(addr, in, len);
   if (!ctx || pbs_inject_ensure_stopped(ctx)) return -1;
   return pb_write(ctx->pid, addr, in, len);
 }
@@ -578,7 +533,6 @@ fast_cleanup:
 
 long pbs_inject_call_fast(pbs_inject_t *ctx, intptr_t fn, const uint64_t args[6]) {
   if (!ctx || ctx->asserted) return PBS_CALL_TIMEOUT;
-  if (worker_call_hook) return worker_call_hook(fn, args);
   return pb_call_fast(ctx, fn, args, NULL);
 }
 

@@ -1,285 +1,163 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* PS4 uses its own Avcap IPC client; no PS5 capture ABI is reused. */
 #include "platform/ps4/capture/capture.h"
 #include <dlfcn.h>
-#include <stdint.h>
 #include <string.h>
+#include "capture_quality.h"
+#include "common/process/inject.h"
 #include "platform/ps4/system/control.h"
-#include "platform/ps4/capture/remote.h"
+#include "platform/ps4/worker/boot.h"
+#include "platform/ps4/worker/remote.h"
 
-static void *shell_utility;
-static void *video_settings;
-static void *video_output;
-static int shell_lookup_attempted;
-static int video_lookup_attempted;
-static int video_out_lookup_attempted;
-static int (*get_rp_status)(unsigned char *);
-static int (*get_current_output_mode)(unsigned, unsigned, unsigned, void *,
-                                      unsigned, unsigned, unsigned long long,
-                                      unsigned long long);
-static int (*get_videoout_bus_mode)(unsigned, unsigned, unsigned, void *,
-                                    unsigned, unsigned, unsigned long long);
-static int initialized, configured;
-static int local_term_uncertain;
-static int teardown_quarantined;
+#define CALL_TIMEOUT_MS 4000
+#define META_SIZE 0x40u
+/* Scratch layout in the worker. OPEN takes its request from offset 0. */
+#define INFO_OFF 0x300u
+#define INFO_SIZE 0x100u
+#define META_OFF 0x600u
+
 static FILE *report;
+static pbs_worker_link worker = {.listen_fd = -1, .fd = -1};
+static uint64_t scratch, buffer, handle;
+static uint64_t fn_read, fn_info, fn_set_info, fn_static, fn_status;
+
+static int call(uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+  int64_t result = -1;
+  if (!fn || pbs_worker_link_call(&worker, fn, (uint64_t[6]){a0, a1, a2, a3, a4, 0}, &result, CALL_TIMEOUT_MS))
+    return -1;
+  return (int)result;
+}
+static int put(uint64_t offset, const void *data, size_t size) {
+  return pbs_worker_link_write(&worker, scratch + offset, data, (uint32_t)size, CALL_TIMEOUT_MS);
+}
+static int get(uint64_t address, void *data, size_t size) {
+  return pbs_worker_link_copy(&worker, address, data, (uint32_t)size, CALL_TIMEOUT_MS);
+}
+static int session(uint32_t cmd, uint64_t arg) {
+  int64_t result = -1;
+  return pbs_worker_link_session(&worker, cmd, arg, &result) ? -1 : (int)result;
+}
+
+/* Asked from our own process, before SceRemotePlay is touched. */
+static int remote_play_running(void) {
+  unsigned char active = 0;
+  void *lib = dlopen("/system/common/lib/libSceSystemService.sprx", RTLD_LAZY);
+  if (!lib) lib = dlopen("libSceSystemService.sprx", RTLD_LAZY);
+  int (*status)(unsigned char *) =
+      lib ? (int (*)(unsigned char *))dlsym(lib, "sceShellCoreUtilGetRemotePlayStatus") : NULL;
+  if (!status) fprintf(report, "Remote Play status unavailable before attach\n");
+  if (status && status(&active) < 0) active = 0;
+  if (lib) dlclose(lib);
+  return active != 0;
+}
+
+static uint64_t resolve_avcap(pid_t pid, const char *symbol) {
+  uint64_t fn = (uint64_t)pbs_resolve_in(pid, "libSceAvcap.sprx", symbol);
+  if (!fn) fprintf(report, "%s unresolved\n", symbol);
+  return fn;
+}
 
 int pbs_ps4_capture_begin(FILE *log) {
   report = log;
-  if (teardown_quarantined || local_term_uncertain ||
-      pbs_ps4_control_ownership_uncertain()) {
-    fprintf(log, "PS4 capture begin refused: unresolved previous capture ownership/teardown\n");
+  if (remote_play_running()) return PBS_PS4_BUSY;
+  if (pbs_ps4_control_start_worker(&worker, log)) return -1;
+  pid_t pid = pbs_find_pid("SceRemotePlay");
+  fn_read = resolve_avcap(pid, "sceVshAvcapReadVideo");
+  fn_info = resolve_avcap(pid, "sceVshAvcapGetInfo");
+  fn_set_info = resolve_avcap(pid, "sceVshAvcapSetInfo");
+  fn_static = resolve_avcap(pid, "sceVshAvcapGetStaticInfo");
+  fn_status = (uint64_t)pbs_ps4_remote_play_status_fn(pid);
+  if (!fn_read || !fn_info || !fn_set_info || pbs_worker_link_scratch(&worker, &scratch)) {
+    pbs_ps4_capture_end();
     return -1;
   }
-  /* The remote backend attaches in pbs_ps4_init(), after the RemotePlay
-   * control phase has performed Init/SetStaticInfo in that same process. */
-  return pbs_ps4_remote_capture_begin(log);
-}
-
-int pbs_ps4_term(void) {
-  int failed = 0;
-  if (teardown_quarantined) {
-    fprintf(report, "Avcap release refused: capture teardown quarantined after ownership conflict\n");
-    if (pbs_ps4_remote_capture_end() < 0) failed = -1;
-    return -1;
-  }
-  if (pbs_ps4_control_ownership_uncertain()) {
-    fprintf(report, "Avcap release quarantined: remote ownership uncertain; no global SetStaticInfo or Term\n");
-    if (pbs_ps4_remote_capture_end() < 0) failed = -1;
-    if (pbs_ps4_control_gates_pending() && pbs_ps4_control_restore_gates(report))
-      fprintf(report, "WARNING: gate-only restore also failed in quarantine\n");
-    return -1;
-  }
-  /* Our opt-in lifecycle sets this same global status bit. Release our
-   * checked state before the foreign-session guard, or PBS mistakes itself
-   * for a foreign session and leaves StaticInfo(21)/Init owned. */
-  if (pbs_ps4_remote_prepare_release() < 0) {
-    teardown_quarantined = 1;
-    fprintf(report, "Avcap release quarantined: PBS lifecycle release failed\n");
-    return -1;
-  }
-  /* Query while the retained remote context is still attached. */
-  unsigned char remote_status = 0xff;
-  int remote_status_rc = pbs_ps4_remoteplay_status(&remote_status);
-  if (configured || pbs_ps4_control_remote_init_pending()) {
-    /* We checked native RP occupancy before taking StaticInfo(21), but
-     * another native session may have started during our stream. The global
-     * value=0 setter is not scoped by a PBS-owned token: clearing it now
-     * could disable that session. This is a conservative read-only guard,
-     * not an atomic ownership guarantee or a scan-in readiness check. */
-    unsigned char native_active = remote_status;
-    int status_rc = remote_status_rc;
-    if (status_rc >= 0 && native_active) {
-      /* The request now belongs to that session; the Init reference is still ours. */
-      fprintf(report, "Remote Play is active; keeping its capture request, releasing our reference\n");
-      configured = 0;
-    }
-    if (pbs_ps4_remote_capture_end() < 0) failed = -1;
-    int rc = pbs_ps4_control(report, 0, &configured);
-    if (rc < 0) failed = rc;
-  }
-  /* Even without a configured request, release the captured target memory
-   * and detach from SceRemotePlay before the control/Term phase. */
-  if (pbs_ps4_remote_capture_active() && pbs_ps4_remote_capture_end() < 0)
-    failed = -1;
-  if (pbs_ps4_control_gates_pending() && pbs_ps4_control_restore_gates(report)) failed = -1;
-  /* A failed remote release may still own the global capture request.
-   * Keep the local Avcap IPC client initialized until the next checked
-   * cleanup attempt; never hide that failure behind a successful Term. */
-  if (configured || pbs_ps4_control_remote_init_pending() || pbs_ps4_control_gates_pending()) {
-    fprintf(report, "Avcap local Term deferred: pending RemotePlay Init/request or gate restore\n");
-    return failed ? failed : -1;
-  }
-  if (local_term_uncertain) failed = -1;
-  if (pbs_ps4_control_remote_term_uncertain()) {
-    fprintf(report, "RemotePlay Term uncertain; remote Avcap reference requires inspection\n");
-    failed = -1;
-  }
-  initialized = 0;
-  return failed;
-}
-
-void pbs_ps4_capture_end(void) {
-  if (shell_utility) { dlclose(shell_utility); shell_utility = NULL; }
-  if (video_settings) { dlclose(video_settings); video_settings = NULL; }
-  if (video_output) { dlclose(video_output); video_output = NULL; }
-  get_rp_status = NULL;
-  get_current_output_mode = NULL;
-  get_videoout_bus_mode = NULL;
-  shell_lookup_attempted = 0;
-  video_lookup_attempted = 0;
-  video_out_lookup_attempted = 0;
-  if (pbs_ps4_remote_capture_active() || configured ||
-      pbs_ps4_control_remote_init_pending() ||
-      pbs_ps4_control_gates_pending() ||
-      pbs_ps4_control_ownership_uncertain()) {
-    int cleanup_rc = pbs_ps4_term();
-    if (cleanup_rc < 0 || configured || initialized ||
-        pbs_ps4_control_remote_init_pending() ||
-        pbs_ps4_control_gates_pending() ||
-        pbs_ps4_control_ownership_uncertain()) {
-      teardown_quarantined = 1;
-      fprintf(report, "WARNING: remote Avcap cleanup incomplete (%08x); quarantining this process\n",
-              (unsigned)cleanup_rc);
-    }
-  }
-  /* Never leave the retained SceRemotePlay trace or the FW11 debug gates
-   * open after teardown, even when a quarantine path declined the global
-   * SetStaticInfo/Term release. */
-  if (pbs_ps4_control_ctx()) pbs_ps4_control_ctx_release(report);
-  if (pbs_ps4_control_gates_pending() && pbs_ps4_control_restore_gates(report))
-    fprintf(report, "WARNING: final PS4 debug gate restore failed\n");
-}
-
-int pbs_ps4_init(void) {
-  if (teardown_quarantined) {
-    fprintf(report, "PS4 capture init refused: previous teardown not complete\n");
-    return -1;
-  }
-  if (local_term_uncertain) {
-    fprintf(report, "PS4 capture refused: prior local Avcap Term outcome uncertain\n");
-    return -1;
-  }
-  if (initialized) return configured ? 0 : -1;
-  if (pbs_ps4_control_ownership_uncertain()) {
-    fprintf(report, "PS4 capture refused: uncertain RemotePlay ownership from prior call\n");
-    return -1;
-  }
-  /* Native RemotePlay can own the global capture pipeline. Its status is
-   * observable independently of Avcap's internal resource bitmap. Never
-   * overwrite a known active native session's StaticInfo(21) request. */
-  unsigned char native_active = 0xff;
-  int native_rc = pbs_ps4_remoteplay_status(&native_active);
-  if (native_rc >= 0 && native_active) {
-    fprintf(report, "PS4 native RemotePlay active (status=%u): refusing shared capture ownership\n",
-            native_active);
-    return -1;
-  }
-  if (pbs_ps4_control_remote_term_uncertain()) {
-    fprintf(report, "Refusing new capture: previous RemotePlay Term outcome uncertain\n");
-    return -1;
-  }
-  if (native_rc < 0) {
-    fprintf(report, "Native RemotePlay occupancy unavailable; continuing with Avcap ownership checks\n");
-  }
-  /* Native RemotePlay setup +2fa545 requests 60 fps capture and cleanup
-   * +2fa92b releases it before Term. The control phase performs that setup
-   * inside SceRemotePlay; the capture backend then attaches to the same
-   * process and uses the already-initialized native client class. */
-  int rc = pbs_ps4_control(report, 1, &configured);
-  if (rc < 0) return rc;
-  rc = pbs_ps4_remote_capture_init();
-  if (rc < 0) {
-    int release = pbs_ps4_control(report, 0, &configured);
-    if (release < 0)
-      fprintf(report, "WARNING: remote control rollback after attach failure failed\n");
-    return rc;
-  }
-  initialized = 1;
   return 0;
 }
-int pbs_ps4_remoteplay_status(unsigned char *status) {
-  if (!status) return -1;
-  *status = 0xff;
-  if (pbs_ps4_remote_capture_active())
-    return pbs_ps4_remote_status(status);
-  if (!shell_lookup_attempted) {
-    shell_lookup_attempted = 1;
-    /* FW11 imports library ShellCoreUtil from provider module
-     * libSceSystemService (#W#N), not a separate ShellCoreUtil SPRX.
-     * This is a read-only query. Never change RemotePlay global status. */
-    shell_utility = dlopen("/system/common/lib/libSceSystemService.sprx", RTLD_LAZY);
-    if (!shell_utility) shell_utility = dlopen("libSceSystemService.sprx", RTLD_LAZY);
-    if (!shell_utility) shell_utility = dlopen("/system/common/lib/libSceShellCoreUtil.sprx", RTLD_LAZY);
-    if (!shell_utility) shell_utility = dlopen("libSceShellCoreUtil.sprx", RTLD_LAZY);
-    if (shell_utility)
-      get_rp_status = dlsym(shell_utility, "sceShellCoreUtilGetRemotePlayStatus");
-    if (!get_rp_status) fprintf(report, "ShellCore RemotePlay status getter unavailable (observation only)\n");
+
+int pbs_ps4_capture_end(void) {
+  int rc = 0;
+  if (worker.fd >= 0) {
+    rc = pbs_worker_link_exit(&worker);
+    pbs_worker_link_close(&worker);
   }
-  return get_rp_status ? get_rp_status(status) : -1;
-}
-int pbs_ps4_output_mode_snapshot(unsigned long long *descriptor,
-                                 unsigned char raw_output[0x28]) {
-  if (!descriptor) return -1;
-  *descriptor = 0;
-  if (!video_lookup_attempted) {
-    video_lookup_attempted = 1;
-    /* FW11 SceShellCore +0x2e63aa..+0x2e641b invokes the getter with
-     * exactly 8 SysV arguments, zeroed 0x28-byte result, then examines the
-     * qword at result+0x10. No SceAvSetting setter is called by PBS. */
-    /* FTP verification on FW11 exposes /system/common/lib/libSceAvSetting.sprx.
-     * ShellCore imports the logical .prx dependency name, which is not
-     * necessarily a loadable path in a standalone homebrew process. */
-    video_settings = dlopen("/system/common/lib/libSceAvSetting.sprx", RTLD_LAZY);
-    if (!video_settings) video_settings = dlopen("libSceAvSetting.sprx", RTLD_LAZY);
-    if (!video_settings) video_settings = dlopen("/system/common/lib/libSceAvSetting.prx", RTLD_LAZY);
-    if (!video_settings) video_settings = dlopen("libSceAvSetting.prx", RTLD_LAZY);
-    if (video_settings)
-      get_current_output_mode = dlsym(video_settings, "sceAvSettingGetCurrentOutputMode2_");
-    if (!get_current_output_mode)
-      fprintf(report, "SceAvSetting output getter unavailable (observation only)\n");
-  }
-  if (!get_current_output_mode) return -1;
-  unsigned char buffer[0x28] __attribute__((aligned(32))) = {0};
-  int rc = get_current_output_mode(0x7000, 0, 0, buffer, 0, 0, 0x28, 0x28);
-  if (rc == 0) {
-    memcpy(descriptor, buffer + 0x10, sizeof *descriptor);
-    if (raw_output) memcpy(raw_output, buffer, sizeof buffer);
-  }
+  buffer = handle = 0;
+  if (pbs_ps4_gates_restore(report)) rc = -1;
   return rc;
 }
-int pbs_ps4_videoout_bus_snapshot(unsigned *flags, unsigned char raw_output[0x28]) {
-  if (!flags) return -1;
-  *flags = 0;
-  if (!video_out_lookup_attempted) {
-    video_out_lookup_attempted = 1;
-    /* Native RemotePlay FW11 +0x10510/+0x1064d: bus=0xff, no flags,
-     * writable output[0x28], last parameter 0x28. Import NID UazrNFzZPRU.
-     * Open the actual .sprx observed on the console; the import uses .prx. */
-    video_output = dlopen("/system/common/lib/libSceVideoOut.sprx", RTLD_LAZY);
-    if (!video_output) video_output = dlopen("libSceVideoOut.sprx", RTLD_LAZY);
-    if (!video_output) video_output = dlopen("libSceVideoOut.prx", RTLD_LAZY);
-    if (video_output) {
-      get_videoout_bus_mode = dlsym(video_output, "sceVideoOutGetVideoOutModeByBusSpecifier_");
-    }
-    if (!get_videoout_bus_mode)
-      fprintf(report, "VideoOut bus mode getter unavailable (observation only)\n");
-  }
-  if (!get_videoout_bus_mode) return -1;
-  unsigned char data[0x28] __attribute__((aligned(16))) = {0};
-  int rc = get_videoout_bus_mode(0xff, 0, 0, data, 0, 0, 0x28);
-  if (rc >= 0) {
-    memcpy(flags, data + 0x20, sizeof *flags);
-    if (raw_output) memcpy(raw_output, data, sizeof data);
-  }
-  return rc;
+
+int pbs_ps4_acquire(void) {
+  int64_t result = -1;
+  if (pbs_worker_link_session(&worker, PBS_WORKER_CMD_ACQUIRE, 0, &result)) return -1;
+  if (result <= 0) return result ? (int)result : -1;
+  buffer = (uint64_t)result;
+  return 0;
 }
-int pbs_ps4_open(void **handle, const void *params) {
-  return pbs_ps4_remote_capture_active() ? pbs_ps4_remote_open(handle, params) : -1;
+
+int pbs_ps4_release(int yield) {
+  buffer = handle = 0;
+  return session(PBS_WORKER_CMD_RELEASE, (uint64_t)yield);
 }
-int pbs_ps4_start(void *handle) {
-  return pbs_ps4_remote_capture_active() ? pbs_ps4_remote_start(handle) : -1;
+
+int pbs_ps4_open(const uint32_t *params, size_t size) {
+  int64_t result = -1;
+  if (put(0, params, size) || pbs_worker_link_session(&worker, PBS_WORKER_CMD_OPEN, 0, &result)) return -1;
+  if (result <= 0) return result ? (int)result : -1;
+  handle = (uint64_t)result;
+  return 0;
 }
-int pbs_ps4_stop(void *handle) {
-  return pbs_ps4_remote_capture_active() ? pbs_ps4_remote_stop(handle) : -1;
+
+int pbs_ps4_start(void) { return session(PBS_WORKER_CMD_START, 0); }
+
+int pbs_ps4_close(void) {
+  handle = 0;
+  return session(PBS_WORKER_CMD_CLOSE, 0);
 }
-int pbs_ps4_close(void *handle) {
-  return pbs_ps4_remote_capture_active() ? pbs_ps4_remote_close(handle) : -1;
+
+int pbs_ps4_read(void *out, size_t size, void *info) {
+  static const unsigned char empty[META_SIZE];
+  if (!handle || size < PBS_WORKER_FRAME_CAPACITY || put(META_OFF, empty, sizeof empty)) return -1;
+  /* Flag 1 never waits: a blocking read has no safe way to be cancelled. */
+  int length = call(fn_read, handle, buffer, PBS_WORKER_FRAME_CAPACITY, scratch + META_OFF, 1);
+  if ((uint32_t)length == 0x80a70002u) return 0; /* no packet yet */
+  if (length <= 0) return length;
+  if ((uint32_t)length > PBS_WORKER_FRAME_CAPACITY || get(buffer, out, (size_t)length) ||
+      get(scratch + META_OFF, info, META_SIZE))
+    return -1;
+  return length;
 }
-int pbs_ps4_info(void *handle, unsigned type, void *out, size_t size) {
-  return pbs_ps4_remote_capture_active()
-             ? pbs_ps4_remote_info(handle, type, out, size) : -1;
+
+int pbs_ps4_info(unsigned type, void *out, size_t size) {
+  static const unsigned char empty[INFO_SIZE];
+  if (!handle || size > INFO_SIZE || put(INFO_OFF, empty, size)) return -1;
+  int length = call(fn_info, handle, type, scratch + INFO_OFF, size, 0);
+  /* SPS and PPS return their size; fixed-size queries return 0. */
+  size_t copied = length > 0 ? (size_t)length : size;
+  if (length < 0) return length;
+  return copied > size || get(scratch + INFO_OFF, out, copied) ? -1 : length;
 }
-int pbs_ps4_static_info(unsigned type, void *out, size_t size) {
-  return pbs_ps4_remote_capture_active()
-             ? pbs_ps4_remote_static_info(type, out, size) : -1;
-}
-int pbs_ps4_read(void *handle, void *out, size_t size, void *info, int flags) {
-  return pbs_ps4_remote_capture_active()
-             ? pbs_ps4_remote_read(handle, out, size, info, flags) : -1;
-}
-int pbs_ps4_keyframe(void *handle) {
+
+int pbs_ps4_keyframe(void) {
   /* RemotePlay +2fb073 requests an intra frame using info type 3. */
-  return pbs_ps4_remote_capture_active()
-             ? pbs_ps4_remote_keyframe(handle) : -1;
+  return handle ? call(fn_set_info, handle, 3, 0, 0, 0) : -1;
+}
+
+int pbs_ps4_set_bitrate(int bitrate_kbps, int fps) {
+  uint32_t payload[PS4_CAPTURE_BITRATE_SETINFO_WORDS];
+  if (!handle || ps4_capture_build_bitrate_setinfo(payload, bitrate_kbps, fps) ||
+      put(INFO_OFF, payload, sizeof payload))
+    return -1;
+  return call(fn_set_info, handle, 5, scratch + INFO_OFF, 0x2c, 0);
+}
+
+int pbs_ps4_static_info(unsigned type, void *out, size_t size) {
+  static const unsigned char empty[INFO_SIZE];
+  if (size > INFO_SIZE || put(INFO_OFF, empty, size)) return -1;
+  int rc = call(fn_static, type, scratch + INFO_OFF, size, 0, 0);
+  return rc >= 0 && get(scratch + INFO_OFF, out, size) ? -1 : rc;
+}
+
+int pbs_ps4_remoteplay_status(unsigned char *status) {
+  static const unsigned char unknown = 0xff;
+  if (put(INFO_OFF, &unknown, 1)) return -1;
+  int rc = call(fn_status, scratch + INFO_OFF, 0, 0, 0, 0);
+  return get(scratch + INFO_OFF, status, 1) ? -1 : rc;
 }

@@ -23,7 +23,6 @@ typedef struct {
   intptr_t scratch;    /* Writable target memory below the stack. */
   size_t scratch_len;
   int attached;
-  int worker;          /* Detached context served by the socket worker. */
   int running;         /* PT_CONTINUE resumed the target after a call. */
   int asserted;        /* The last call triggered an assertion. */
   int nudges;          /* SIGCONT recoveries after a stop was not resumed. */
@@ -56,11 +55,6 @@ intptr_t pbs_resolve_in(pid_t pid, const char *module, const char *symbol);
 
 /* Attach and prepare scratch memory; return zero on success. */
 int pbs_inject_begin(const char *proc_name, pbs_inject_t *ctx);
-/* Same, but prefer an already-validated target page if it is still safely
- * below the new stack pointer. Used by the capture backend to reuse the page
- * validated during the control phase while taking a fresh PT_ATTACH. */
-int pbs_inject_begin_preferred(const char *proc_name, pbs_inject_t *ctx,
-                                intptr_t preferred_page);
 /* Make sure the traced target is stopped and that the scratch page is still
  * safely below its current RSP. Used after control-phase calls before reusing
  * the same attachment for capture. */
@@ -88,15 +82,5 @@ int pbs_inject_read_at(pbs_inject_t *ctx, intptr_t addr, void *out, size_t len);
 
 /* Write to an arbitrary target address. */
 int pbs_inject_write_at(pbs_inject_t *ctx, intptr_t addr, const void *in, size_t len);
-/* When installed, every injected call and remote memory access is served by
- * the dedicated worker thread inside the target instead of ptrace, so the
- * target keeps running. Hooks must not call back into pbs_inject_*. */
-typedef long (*pbs_worker_call_hook)(intptr_t fn, const uint64_t args[6]);
-typedef int (*pbs_worker_read_hook)(intptr_t addr, void *out, size_t len);
-typedef int (*pbs_worker_write_hook)(intptr_t addr, const void *in, size_t len);
-void pbs_inject_set_worker_hooks(pbs_worker_call_hook call,
-                                 pbs_worker_read_hook read,
-                                 pbs_worker_write_hook write);
-
 /* Detach; safe to call after partial initialization. */
 void pbs_inject_end(pbs_inject_t *ctx);

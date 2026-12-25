@@ -4,8 +4,6 @@
 #include <signal.h>
 #include <string.h>
 #include "common/process/inject.h"
-#include "platform/ps4/capture/remote.h"
-#include "platform/ps4/system/credentials.h"
 #include "rtmp/rtmp_bridge.h"
 #include <dlfcn.h>
 #include "common/media/profiles.h"
@@ -70,7 +68,6 @@ static int oc_check_console_shutdown(FILE *log) {
 
 #include "common/diagnostics/problem_log.h"
 #include "platform/ps4/capture/capture.h"
-#include "platform/ps4/system/control.h"
 #include "platform/ps4/system/firmware.h"
 #include "common/media/buffer.h"
 #include <errno.h>
@@ -84,6 +81,10 @@ static int oc_check_console_shutdown(FILE *log) {
 #include <ps4/kernel.h>
 
 #define PBS_PS4_DATA_ROOT "/data/pbs"
+/* Covers a viewer that reconnects, so it does not reopen the encoder. */
+#define IDLE_RELEASE_MS 5000u
+/* A new Remote Play session fails outright if the encoder is still taken when it opens it. */
+#define REMOTE_PLAY_CHECK_MS 100u
 #define PBS_PS4_CAPTURE_DIR PBS_PS4_DATA_ROOT "/ps4"
 /* FW11 ReadVideo(flags=0) can loop indefinitely on repeated positive event
  * wakeups with an empty producer ring. Native stop/close from another thread
@@ -157,7 +158,7 @@ int main(int argc, char **argv) {
     }
   }
   int width = ps4_capture_width_for_height(height);
-  int port = PBS_HTTP_DEFAULT_PORT, status = 1, initialized = 0, started = 0;
+  int port = PBS_HTTP_DEFAULT_PORT, status = 1;
   unsigned seconds = 0;
   /* GoldHEN inherits the host process argv (e.g. --restart-due-to-crash).
    * Interpret options only when the loader explicitly supplies avserve. */
@@ -205,7 +206,7 @@ int main(int argc, char **argv) {
           firmware->acmgr_offset,firmware->gates[0].offset,firmware->gates[1].offset);
   fprintf(log, "ReadVideo flags=%d (%s), native-wait-event path=%s\n",
           1, "nonblocking ring probe", "disabled for responsive cleanup");
-  void *handle = NULL;
+  int acquired = 0;
   unsigned retries = 0;
   int rp_standby = 0;
   int startup_notified = 0;
@@ -218,35 +219,33 @@ int main(int argc, char **argv) {
   uint64_t pts90k_accum = 0;
   int recovery_failed = 0;
   unsigned char *frame = NULL;
-  if (pbs_ps4_capture_begin(log)) {
-    ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_OWNERSHIP, 0, 0, 0, 0);
-    startup_notified = 1;
-    pbs_problem_record(log, PBS_PROBLEM_FATAL, "ownership", 0, 0,
-                       "capture begin refused: unresolved previous capture ownership/teardown");
-    goto done;
-  }
-  ps4_static_state(log, "before init");
-  int rc = pbs_ps4_init();
-  fprintf(log, "Init -> %08x\n", rc);
+  int rc = pbs_ps4_capture_begin(log);
+  fprintf(log, "Capture worker -> %08x\n", rc);
   if (rc < 0) {
-    ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_INIT, 0, rc, 0, 0);
+    ps4_rtmp_bridge_notify_startup_error(rc == PBS_PS4_BUSY ? OC_START_ERR_OPEN : OC_START_ERR_INIT, 0, rc, 0, 0);
     startup_notified = 1;
-    pbs_problem_record(log, PBS_PROBLEM_FATAL, "init", rc, 0, "Avcap Init failed before any Open");
+    pbs_problem_record(log, PBS_PROBLEM_FATAL, "init", rc, 0, "capture worker did not start");
     goto cleanup;
   }
-  initialized = 1;
-  {
-    pbs_inject_t *wctx = pbs_ps4_control_ctx();
-    if (wctx && wctx->worker && !wctx->attached) {
-      int g_rc = pbs_ps4_control_gates_pending() ? pbs_ps4_control_restore_gates(log) : 0;
-      int c_rc = pbs_ps4_cred_restore(log);
-      fprintf(log, "Worker active; restored kernel gates rc=%d host ucred rc=%d\n", g_rc, c_rc);
-    }
-  }
-  ps4_static_state(log, "after remote request");
 capture_open:
-  handle = NULL;
-  started = 0;
+  if (!acquired) {
+    rc = pbs_ps4_acquire();
+    fprintf(log, "Acquire -> %08x\n", rc);
+    if (rc == PBS_PS4_BUSY && server_ready) {
+      rp_standby = 1;
+      goto wait;
+    }
+    if (rc < 0) {
+      if (!server_ready) {
+        ps4_rtmp_bridge_notify_startup_error(rc == PBS_PS4_BUSY ? OC_START_ERR_OPEN : OC_START_ERR_INIT, 0, rc, 0, 0);
+        startup_notified = 1;
+      }
+      pbs_problem_record(log, PBS_PROBLEM_FATAL, "acquire", rc, 0, "Avcap refused the capture session");
+      status = 1;
+      goto cleanup;
+    }
+    acquired = 1;
+  }
   if (user_reconfig) user_reconfig_active = 1;
   /* Native RemotePlay uses a 0x108-byte IPC request; profile,
    * rate-control, and optional image-paste fields are selected at runtime. */
@@ -263,15 +262,12 @@ capture_open:
    * (temporarily unavailable) return: remoteplay.elf+0x2fb376..0x2fb394
    * uses 16-ms waits with a finite ~2016-ms budget, and +0x2fd213
    * also treats 0x08 as retryable. Previous PBS aborted the entire session
-   * on the first 0x08, as observed on the physical FW11 console. Only retry
-   * when OpenVideoEx returned no local handle, as native failure cleanup
-   * follows +0x1175->+0x11d0 without publishing one. Other errors or a
-   * returned handle remain quarantined: never risk overlapping owners. */
+   * on the first 0x08, as observed on the physical FW11 console. */
   const uint64_t open_began = milliseconds();
   unsigned busy_retries = 0;
   do {
-    rc = pbs_ps4_open(&handle, params);
-    if ((uint32_t)rc != 0x80a70008u || handle ||
+    rc = pbs_ps4_open(params, sizeof params);
+    if (rc != PBS_PS4_BUSY ||
         milliseconds() - open_began >= 2016u) break;
     ++busy_retries;
     usleep(16000);
@@ -283,22 +279,12 @@ capture_open:
                        "transient 80a70008: %u bounded retries in %llums (native behavior)",
                        busy_retries, (unsigned long long)(milliseconds() - open_began));
   }
-  fprintf(log, "OpenVideoEx profile=%u -> %08x handle=%p\n", params[2], rc, handle);
-  if (((uint32_t)rc == 0x80a70008u || (rp_standby && (uint32_t)rc == 0x80a7000au)) && !handle && server_ready && pbs_h264_server_running()) {
-    if (!rp_standby) {
-      fprintf(log, "Avcap busy (%08x); entering Remote Play standby\n", (unsigned)rc);
-      ps4_rtmp_bridge_set_standby(1);
-      rp_standby = 1;
-    }
-    for (int w = 0; w < 10 && pbs_h264_server_running() && !oc_shutdown_requested; w++) {
-      if (oc_check_console_shutdown(log)) break;
-      usleep(200000);
-    }
-    if (pbs_h264_server_running() && !oc_shutdown_requested) goto capture_open;
-    ps4_rtmp_bridge_set_standby(0);
-    goto cleanup;
+  fprintf(log, "OpenVideoEx profile=%u -> %08x\n", params[2], rc);
+  if ((rc == PBS_PS4_BUSY || (rp_standby && (uint32_t)rc == 0x80a7000au)) && server_ready) {
+    rp_standby = 1;
+    goto wait;
   }
-  if (rc < 0 || !handle) {
+  if (rc < 0) {
     if (!server_ready && !startup_notified) {
       ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_OPEN, 0, rc, 0, 0);
       startup_notified = 1;
@@ -310,7 +296,6 @@ capture_open:
     pbs_problem_record(log, PBS_PROBLEM_FATAL, "open", rc, 0,
                        "OpenVideoEx profile=%u failed and is quarantined; no reopen of an unknown slot",
                        params[2]);
-    handle = NULL;
     status = 1;
     goto cleanup;
   }
@@ -324,8 +309,8 @@ capture_open:
   int sps_len = 0, pps_len = 0;
   uint64_t until = milliseconds() + 2000;
   do {
-    if (sps_len <= 0) sps_len = pbs_ps4_info(handle, 1, sps, sizeof sps);
-    if (pps_len <= 0) pps_len = pbs_ps4_info(handle, 2, pps, sizeof pps);
+    if (sps_len <= 0) sps_len = pbs_ps4_info(1, sps, sizeof sps);
+    if (pps_len <= 0) pps_len = pbs_ps4_info(2, pps, sizeof pps);
     if (sps_len > 0 && pps_len > 0) break;
     usleep(5000);
   } while (milliseconds() < until);
@@ -342,14 +327,13 @@ capture_open:
                        pps_len > 0 ? pps[0] & 31 : 0);
     goto capture_retry;
   }
-  rc = pbs_ps4_start(handle);
+  rc = pbs_ps4_start();
   fprintf(log, "Start -> %08x\n", rc);
   if (rc < 0) {
     pbs_problem_record(log, PBS_PROBLEM_FAIL, "start", rc, 0,
                        "Avcap Start failed after valid pre-Start headers");
     goto capture_retry;
   }
-  started = 1;
   ps4_static_state(log, "after Start");
   if (!frame) frame = pbs_video_alloc(0x200000);
   pbs_audio_configure("none", 0, 0);
@@ -360,7 +344,8 @@ capture_open:
     goto capture_retry;
   }
   pbs_h264_set_bitrate(bitrate_kbps, PS4_CAPTURE_BITRATE_MAX_PS4_KBPS);
-  if (pbs_h264_server_start_at_rate(port, width, height, fps, sps, sps_len, pps, pps_len)) {
+  if (pbs_h264_server_resume(width, height, fps, sps, (size_t)sps_len, pps, (size_t)pps_len) &&
+      pbs_h264_server_start_at_rate(port, width, height, fps, sps, sps_len, pps, pps_len)) {
     if (!server_ready && !startup_notified) {
       ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_HTTP, 0, 0, port, port + PBS_H264_PORT_SCAN - 1);
       startup_notified = 1;
@@ -404,30 +389,43 @@ capture_open:
   }
   if (!deadline && seconds) deadline = milliseconds() + seconds * 1000ULL;
   uint64_t began = milliseconds(), last_frame = began, count = 0, total = 0;
-  uint64_t next_source_check = began + 2000;
   int needs_restart = 0;
   int publish_failed = 0;
-  int inflight_shot = 0;
   size_t min_packet = SIZE_MAX, max_packet = 0;
   uint64_t next_shutdown_check = began + 500;
+  uint64_t last_wanted = began;
+  uint64_t next_remote_play_check = began;
+  int idle = 0;
   while (pbs_h264_server_running() && !oc_shutdown_requested && (!deadline || milliseconds() < deadline)) {
     if (milliseconds() >= next_shutdown_check) {
       if (oc_check_console_shutdown(log)) break;
       next_shutdown_check = milliseconds() + 500;
+      if (pbs_h264_server_wanted()) last_wanted = milliseconds();
+      if (milliseconds() - last_wanted >= IDLE_RELEASE_MS) {
+        idle = 1;
+        break;
+      }
     }
-    if (milliseconds() >= next_source_check) {
-      next_source_check = milliseconds() + 2000;
+    if (milliseconds() >= next_remote_play_check) {
+      unsigned char native_rp = 0;
+      next_remote_play_check = milliseconds() + REMOTE_PLAY_CHECK_MS;
+      if (pbs_ps4_remoteplay_status(&native_rp) >= 0 && native_rp) {
+        fprintf(log, "Remote Play is starting; entering standby\n");
+        rc = PBS_PS4_BUSY;
+        rp_standby = needs_restart = 1;
+        break;
+      }
     }
     if (pbs_h264_take_keyframe_request()) {
       fprintf(log, "Keyframe request\n");
-      int key_rc = pbs_ps4_keyframe(handle);
+      int key_rc = pbs_ps4_keyframe();
       fprintf(log, "Keyframe -> %08x\n", key_rc);
       if (key_rc < 0)
         pbs_problem_record(log, PBS_PROBLEM_FAIL, "keyframe", key_rc, 0,
                            "requested IDR was refused by Avcap");
     }
     if (pbs_h264_take_bitrate_request(&requested_bitrate_kbps)) {
-      int live_bitrate_rc = pbs_ps4_remote_set_bitrate(handle, requested_bitrate_kbps, fps);
+      int live_bitrate_rc = pbs_ps4_set_bitrate(requested_bitrate_kbps, fps);
       if (live_bitrate_rc == 0) {
         bitrate_kbps = requested_bitrate_kbps;
         pbs_h264_bitrate_applied(bitrate_kbps);
@@ -451,15 +449,7 @@ capture_open:
       }
     }
     unsigned char info[0x40] = {0};
-    /* FW11 native RP uses flags=0; libSceAvcap+0x1500 retries its wait on
-     * EVERY positive event wake, so an empty ring with repeated wakes may
-     * never return. Select+0x1802 has the same unbounded notification loop,
-     * and no safe cancel ABI was found. flags=1 jumps directly to the ring
-     * read (+0x1551), giving PBS bounded control for stop/restart/cleanup.
-     * Retain flags=0 only as an explicitly selected comparison experiment;
-     * native Stop/Close are never issued concurrently with ReadVideo. */
-    rc = pbs_ps4_read(handle, frame, 0x200000, info,
-                      1);
+    rc = pbs_ps4_read(frame, 0x200000, info);
     if ((uint32_t)rc == 0x80a70004u) {
       /* A producer overrun invalidates inter-frame references. The direct
        * reader has already resynchronized its cursor; request a new IDR and
@@ -469,7 +459,7 @@ capture_open:
                          "ring overrun at packet %llu; reader resynchronized and requested IDR",
                          (unsigned long long)overall_packets);
       pbs_h264_discontinuity();
-      if (pbs_ps4_keyframe(handle) < 0) {
+      if (pbs_ps4_keyframe() < 0) {
         pbs_problem_record(log, PBS_PROBLEM_FATAL, "keyframe", 0, 0,
                            "IDR request after ring overrun failed; capture cannot continue");
         publish_failed = 1;
@@ -479,7 +469,6 @@ capture_open:
     }
     if ((uint32_t)rc == 0x80a70008u) {
       fprintf(log, "Avcap preempted by Remote Play (0x80a70008); entering standby\n");
-      ps4_rtmp_bridge_set_standby(1);
       rp_standby = 1;
       needs_restart = 1;
       break;
@@ -544,26 +533,20 @@ capture_open:
   fprintf(log, "transport_packets=%llu video_pixels=UNVERIFIED_NEEDS_FFMPEG publish_failed=%d\n",
           (unsigned long long)overall_packets, publish_failed);
   if (publish_failed) { status = 1; goto cleanup; }
+  if (idle) {
+    fprintf(log, "Nobody needs the picture; releasing the capture\n");
+    goto wait;
+  }
   if (!needs_restart) goto cleanup;
 capture_retry:
-  if (started) {
-    int stop_rc = pbs_ps4_stop(handle);
-    fprintf(log, "Stop -> %08x\n", stop_rc);
-    if (stop_rc < 0) {
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "stop", stop_rc, 0, "Avcap Stop failed during recovery");
-      recovery_failed = 1;
-    }
-    started = 0;
-    ps4_static_state(log, "after Stop");
-  }
-  if (handle) {
-    int close_rc = pbs_ps4_close(handle);
+  if (rp_standby) goto wait;
+  {
+    int close_rc = pbs_ps4_close();
     fprintf(log, "Close -> %08x\n", close_rc);
     if (close_rc < 0) {
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "close", close_rc, 0, "Avcap Close failed during recovery");
+      pbs_problem_record(log, PBS_PROBLEM_FAIL, "close", close_rc, 0, "Avcap Stop or Close failed during recovery");
       recovery_failed = 1;
     }
-    handle = NULL;
   }
   /* Close invalidates the local Avcap handle even if its service teardown
    * fails (libSceAvcap +0x1762), so a failed Stop/Close cannot safely be
@@ -577,26 +560,6 @@ capture_retry:
   }
   if (oc_shutdown_requested) {
     status = 0;
-    goto cleanup;
-  }
-  if (rp_standby) {
-    pbs_h264_discontinuity();
-    while (pbs_h264_server_running() && !oc_shutdown_requested && (!deadline || milliseconds() < deadline)) {
-      if (oc_check_console_shutdown(log)) break;
-      unsigned char native_rp = 1;
-      int rp_rc = pbs_ps4_remoteplay_status(&native_rp);
-      if (rp_rc >= 0 && native_rp == 0) {
-        for (int w = 0; w < 5 && pbs_h264_server_running() && !oc_shutdown_requested; w++) usleep(200000);
-        if (!pbs_h264_server_running() || oc_shutdown_requested) break;
-        int rrc = pbs_ps4_remote_reacquire();
-        fprintf(log, "Standby Reacquire -> %08x\n", rrc);
-        if (rrc == 0) {
-          goto capture_open;
-        }
-      }
-      for (int w = 0; w < 5 && pbs_h264_server_running() && !oc_shutdown_requested; w++) usleep(200000);
-    }
-    ps4_rtmp_bridge_set_standby(0);
     goto cleanup;
   }
   if (user_reconfig && user_reconfig_active) {
@@ -684,7 +647,46 @@ capture_retry:
   pbs_h264_discontinuity();
   usleep(150000);
   goto capture_open;
+wait: {
+  /* Hold nothing in SceRemotePlay while Remote Play has the console or nobody
+   * needs the picture, then start over from the capture session. */
+  if (acquired) {
+    int release_rc = pbs_ps4_release(rc == PBS_PS4_BUSY);
+    acquired = 0;
+    fprintf(log, "Release -> %08x\n", release_rc);
+    if (release_rc < 0) {
+      /* Never take a second session on top of one that may be half released. */
+      pbs_problem_record(log, PBS_PROBLEM_FATAL, "release", release_rc, 0, "Avcap release failed while pausing capture");
+      status = 1;
+      goto cleanup;
+    }
+  }
+  if (rp_standby) ps4_rtmp_bridge_set_standby(1);
+  pbs_h264_discontinuity();
+  retries = 0;
+  for (unsigned tick = 1; pbs_h264_server_running() && (!deadline || milliseconds() < deadline); ++tick) {
+    usleep(200000);
+    if (oc_shutdown_requested || (tick % 5 == 0 && oc_check_console_shutdown(log))) break;
+    if (!rp_standby) {
+      if (pbs_h264_server_wanted()) goto capture_open;
+      continue;
+    }
+    unsigned char native_rp = 1;
+    if (tick % 5 || pbs_ps4_remoteplay_status(&native_rp) < 0 || native_rp) continue;
+    if (pbs_h264_server_wanted()) goto capture_open;
+    rp_standby = 0;
+    ps4_rtmp_bridge_set_standby(0);
+  }
+  status = 0;
+}
 cleanup:
+  /* First: whatever hangs below, Remote Play already has everything back. */
+  rc = pbs_ps4_capture_end();
+  fprintf(log, "Capture end -> %08x\n", rc);
+  if (rc < 0) {
+    pbs_problem_record(log, PBS_PROBLEM_FAIL, "release", rc, 0, "SceRemotePlay did not confirm the release");
+    status = 1;
+  }
   if (!server_ready && !startup_notified && status != 0) {
     ps4_rtmp_bridge_notify_startup_error(OC_START_ERR_GENERIC, 0, 0, 0, 0);
     startup_notified = 1;
@@ -694,33 +696,6 @@ cleanup:
   pbs_h264_server_stop();
   pbs_h264_server_wait();
   pbs_video_free(frame, 0x200000);
-  if (started) {
-    int stop_rc = pbs_ps4_stop(handle);
-    fprintf(log, "Stop -> %08x\n", stop_rc);
-    if (stop_rc < 0) {
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "stop", stop_rc, 0, "Avcap Stop failed at teardown");
-      status = 1;
-    }
-  }
-  if (handle) {
-    int close_rc = pbs_ps4_close(handle);
-    fprintf(log, "Close -> %08x\n", close_rc);
-    if (close_rc < 0) {
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "close", close_rc, 0, "Avcap Close failed at teardown");
-      status = 1;
-    }
-  }
-  if (initialized) {
-    ps4_static_state(log, "before term");
-    int term_rc = pbs_ps4_term();
-    fprintf(log, "Term -> %08x\n", term_rc);
-    if (term_rc < 0) {
-      pbs_problem_record(log, PBS_PROBLEM_FAIL, "term", term_rc, 0, "Avcap Term failed at teardown");
-      status = 1;
-    }
-  }
-  pbs_ps4_capture_end();
-done:
   fprintf(log, "exit=%d\n", status);
   /* The SUMMARY names the first problem (usually the root cause) and is the
    * last thing a reader needs from the compact index. */

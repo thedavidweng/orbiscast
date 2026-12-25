@@ -32,6 +32,14 @@ int pbs_h264_publish(const void *data, size_t length, uint32_t pts);
 int pbs_audio_publish(const void *data, size_t length, uint32_t pts);
 void pbs_audio_configure(const char *codec, int channels, int rate);
 int pbs_h264_server_running(void);
+/* Someone is watching, recording or broadcasting, or changed a capture setting
+ * that only a new encoder can apply. */
+int pbs_h264_server_wanted(void);
+/* Continue with a new encoder after a pause. Returns 0 when it produces the
+ * same stream as before, so clients that connected meanwhile stay connected;
+ * otherwise nothing changes and pbs_h264_server_start_at_rate has to follow. */
+int pbs_h264_server_resume(int width, int height, int fps, const unsigned char *sps, size_t sps_len,
+                           const unsigned char *pps, size_t pps_len);
 /* Capture thread: consume client requests and periodic encoder refreshes. */
 int pbs_h264_take_keyframe_request(void);
 void pbs_h264_server_stop(void);

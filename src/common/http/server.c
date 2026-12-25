@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -539,6 +540,28 @@ int pbs_audio_publish(const void *data, size_t length, uint32_t pts) {
 }
 int pbs_h264_server_running(void) {
   pthread_mutex_lock(&live.lock); int result = live.running; pthread_mutex_unlock(&live.lock); return result;
+}
+int pbs_h264_server_wanted(void) {
+  int broadcasting = ps4_rtmp_bridge_is_active();
+  pthread_mutex_lock(&live.lock);
+  int result = broadcasting || live.media_clients > 0 || live.rec || live.rec_pending || live.restart_request ||
+               live.profile_changing || live.bitrate_changing || live.fps_changing;
+  pthread_mutex_unlock(&live.lock);
+  return result;
+}
+int pbs_h264_server_resume(int width, int height, int fps, const unsigned char *sps, size_t sps_len,
+                           const unsigned char *pps, size_t pps_len) {
+  pthread_mutex_lock(&live.lock);
+  int same = live.running && live.width == width && live.height == height && live.fps == fps &&
+             !live.profile_changing && !live.bitrate_changing && !live.fps_changing &&
+             live.sps_len == sps_len && !memcmp(live.sps, sps, sps_len) &&
+             live.pps_len == pps_len && !memcmp(live.pps, pps, pps_len);
+  if (same) {
+    live.last_keyframe_ms = live.last_key_request_ms = milliseconds();
+    live.key_request = 1;
+  }
+  pthread_mutex_unlock(&live.lock);
+  return same ? 0 : -1;
 }
 int pbs_h264_server_port(void) {
   pthread_mutex_lock(&live.lock);
@@ -1168,6 +1191,14 @@ done:
 static void *accept_thread(void *arg) {
   (void)arg;
   while (pbs_h264_server_running()) {
+    /* Closing the listener does not wake accept() everywhere, and shutdown waits for this thread. */
+    struct timeval slice = {0, 500000};
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(live.listener, &readable);
+    int ready = select(live.listener + 1, &readable, NULL, NULL, &slice);
+    if (ready < 0 && errno != EINTR) break;
+    if (ready <= 0) continue;
     int fd = accept(live.listener, NULL, NULL);
     if (fd < 0) { if (errno == EINTR) continue; break; }
     pthread_mutex_lock(&live.lock);
