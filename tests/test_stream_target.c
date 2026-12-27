@@ -1,5 +1,6 @@
 #include "../src/audio/tap_ports.h"
 #include "../src/capture_quality.h"
+#include "../src/hook_jump.h"
 #include "../src/stream_target.h"
 
 #include <assert.h>
@@ -556,6 +557,24 @@ static void test_tap_report(void)
     assert(tap_report(&m.src[0]) == TAP_REPORT_NONE);
 }
 
+static void test_hook_jump(void)
+{
+    /* jmp +3 -> jmp +0 -> push rbp */
+    static const uint8_t thunk[] = {0xE9, 3, 0, 0, 0, 0xCC, 0xCC, 0xCC, 0xE9, 0, 0, 0, 0, 0x55};
+    static const uint8_t plain[] = {0x55, 0xE9, 0, 0, 0, 0};
+    assert(hook_follow_jumps(thunk) == thunk + 13);
+    assert(hook_follow_jumps(plain) == plain);
+    static const uint8_t self[] = {0xE9, 0xFB, 0xFF, 0xFF, 0xFF};
+    assert(hook_follow_jumps(self) == self);
+
+    const uint64_t at = 0x900000000u;
+    assert(hook_rel32_reaches(at, at + 5u + INT32_MAX));
+    assert(!hook_rel32_reaches(at, at + 6u + INT32_MAX));
+    assert(hook_rel32_reaches(at, at + 5u - 0x80000000u));
+    assert(!hook_rel32_reaches(at, at + 4u - 0x80000000u));
+    assert(!hook_rel32_reaches(at, 0x200000000u));
+}
+
 int main(void)
 {
     test_tap_ports();
@@ -564,6 +583,7 @@ int main(void)
     test_tap_mix_stalled_port();
     test_tap_push();
     test_tap_report();
+    test_hook_jump();
     assert(ps4_stream_target_supported("rtmp://<ingest-host>/live/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("rtmps://live-api-s.facebook.com:443/rtmp/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("http://<PS4_IP>:8080/stream"));

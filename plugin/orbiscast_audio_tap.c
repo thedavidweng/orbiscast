@@ -1,3 +1,4 @@
+#include "../src/hook_jump.h"
 #include "tap_ports.h"
 #include <fcntl.h>
 #include <stdarg.h>
@@ -784,7 +785,8 @@ static int install_detour(oc_detour_t *od, const char *name, void *target, void 
     return 0;
   }
   memset(od, 0, sizeof(*od));
-  const uint8_t *fn = (const uint8_t *)target;
+  const uint8_t *fn = hook_follow_jumps((const uint8_t *)target);
+  target = (void *)fn;
   /* Inspect instructions DetourMode_x32 will copy (>= 5 bytes). Detour.c copies them
    * verbatim into StubPtr (~6 GiB away) without relocating RIP-relative displacements:
    * - Tail-call E9 rel32 (sceAudioOutClose, scePadReadState, scePadRead): rewrite to jmp64.
@@ -874,6 +876,15 @@ static int install_detour(oc_detour_t *od, const char *name, void *target, void 
     oc_plugin_log("hook: detour32 failed for %s (%p)\n", name, target);
     return 0;
   }
+  if (!hook_rel32_reaches((uint64_t)(uintptr_t)od->d.FunctionPtr, (uint64_t)(uintptr_t)od->d.TrampolinePtr)) {
+    sceKernelMprotect(od->d.FunctionPtr, od->orig_len, VM_PROT_ALL);
+    memcpy(od->d.FunctionPtr, od->orig, od->orig_len);
+    sceKernelMunmap(od->d.StubPtr, od->d.StubSize);
+    free(od->d.TrampolinePtr);
+    if (near_stub) free(near_stub);
+    oc_plugin_log("hook: skip %s (trampoline out of range)\n", name);
+    return 0;
+  }
   if (near_stub) {
     sceKernelMunmap(od->d.StubPtr, od->d.StubSize);
     od->d.StubPtr = near_stub;
@@ -917,6 +928,7 @@ int32_t ATTR_PUBLIC plugin_load(int32_t argc, const char *argv[]) {
   if (!title_should_hook()) {
     return 0;
   }
+  oc_plugin_log("load: title=%s installing hooks\n", g_title_id);
   void *fn_open = NULL, *fn_close = NULL, *fn_out = NULL, *fn_outs = NULL;
   void *fn_ps = NULL, *fn_pr = NULL;
   if (find_loaded_symbol("sceAudioOutOpen", &fn_open)) {
