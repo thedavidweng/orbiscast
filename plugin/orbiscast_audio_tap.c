@@ -25,9 +25,9 @@
 #define ORBISCAST_HTTP_PORT_BASE 7520
 #define ORBISCAST_HTTP_PORT_SCAN 10
 #define ORBISCAST_UDP_PORT 7521
-#define RING_SLOTS 64
-#define MAX_PCM_FRAMES 1024
-#define MAX_PCM_BYTES (MAX_PCM_FRAMES * 4)
+#define OPEN_LOG_SLOTS 24
+#define UNTAPPED_SLOTS 32
+#define OUTPUTS_MAX 32
 
 #define SCE_NET_SOL_SOCKET_ORBIS 0xffff
 #define SCE_NET_SO_NBIO_ORBIS 0x1200
@@ -125,8 +125,7 @@ static oc_detour_t d_outputs;
 static oc_detour_t d_pad_state;
 static oc_detour_t d_pad_read;
 
-static tap_ports_t g_ports;
-static atomic_flag g_writing = ATOMIC_FLAG_INIT;
+static tap_mixer_t g_mixer;
 static _Atomic int g_streaming;
 static _Atomic int g_running;
 static int g_worker_started = 0;
@@ -139,7 +138,18 @@ static int g_hold_fired = 0;
 static uint64_t g_cooldown_until_us = 0;
 static uint16_t g_daemon_port = 0;
 static int g_logged_audio_tap = 0;
-static atomic_flag g_logged_audio_open = ATOMIC_FLAG_INIT;
+
+/* The open hook only records; the worker does the file I/O. */
+typedef struct {
+  _Atomic int ready;
+  int32_t handle, type;
+  uint32_t len, freq, param;
+  int tapped;
+} open_log_t;
+static open_log_t g_opens[OPEN_LOG_SLOTS];
+static _Atomic uint32_t g_open_count;
+static _Atomic int32_t g_untapped[UNTAPPED_SLOTS];
+static _Atomic int32_t g_unseen;
 
 static void oc_plugin_log(const char *fmt, ...) {
   char line[256];
@@ -168,15 +178,6 @@ static net_send_fn p_net_send = NULL;
 static net_recv_fn p_net_recv = NULL;
 static net_sendto_fn p_net_sendto = NULL;
 static net_close_fn p_net_close = NULL;
-
-typedef struct {
-  uint8_t buf[MAX_PCM_BYTES];
-  uint32_t len;
-} pcm_slot_t;
-
-static pcm_slot_t g_ring[RING_SLOTS];
-static _Atomic uint32_t g_head = 0;
-static _Atomic uint32_t g_tail = 0;
 
 static void oc_plugin_notify(const char *text) {
   OrbisNotificationRequest req;
@@ -489,6 +490,35 @@ static int check_daemon_streaming(void) {
   return 0;
 }
 
+static void log_audio_state(uint32_t *next_open, uint64_t streaming_since, int *logged_no_pcm, int32_t *logged_unseen) {
+  while (*next_open < OPEN_LOG_SLOTS && g_opens[*next_open].ready) {
+    const open_log_t *o = &g_opens[(*next_open)++];
+    oc_plugin_log("audio: open h=%d type=%d grain=%u freq=%u fmt=%u param=0x%08x tapped=%d\n",
+                  o->handle, o->type, o->len, o->freq, o->param & 0xffu, o->param, o->tapped);
+  }
+  if (!g_streaming) {
+    return;
+  }
+  int fed = 0;
+  for (int i = 0; i < TAP_SOURCES; i++) {
+    tap_source_t *s = &g_mixer.src[i];
+    fed |= s->fed != 0;
+    int report = tap_report(s);
+    if (report) {
+      oc_plugin_log("audio: h=%d pcm=%s\n", (int)s->handle, report == TAP_REPORT_SIGNAL ? "signal" : "all-zero");
+    }
+  }
+  int32_t unseen = g_unseen;
+  if (unseen && unseen != *logged_unseen) {
+    *logged_unseen = unseen;
+    oc_plugin_log("audio: output on unknown h=%d (opened before the plugin or by another call)\n", unseen);
+  }
+  if (!fed && !*logged_no_pcm && sceKernelGetProcessTime() - streaming_since > 5000000ULL) {
+    *logged_no_pcm = 1;
+    oc_plugin_log("audio: no PCM from any tapped port\n");
+  }
+}
+
 static void *udp_worker(void *arg) {
   (void)arg;
   int sock = -1;
@@ -501,6 +531,11 @@ static void *udp_worker(void *arg) {
 
   int send_failed = 0;
   uint32_t tick = 0;
+  uint32_t next_open = 0;
+  uint64_t streaming_since = 0;
+  int logged_no_pcm = 0;
+  int32_t logged_unseen = 0;
+  static int16_t mix[TAP_MIX_FRAMES * 2u];
   while (g_running) {
     int act = __atomic_exchange_n(&g_action, ACTION_NONE, __ATOMIC_ACQ_REL);
     if (act == ACTION_OVERLAY) {
@@ -515,8 +550,16 @@ static void *udp_worker(void *arg) {
         g_streaming = streaming;
         g_logged_audio_tap = 0;
         send_failed = 0;
+        streaming_since = sceKernelGetProcessTime();
+        logged_no_pcm = 0;
+        logged_unseen = 0;
+        g_unseen = 0;
+        for (int i = 0; streaming && i < TAP_SOURCES; i++) {
+          tap_reset_report(&g_mixer.src[i]);
+        }
         oc_plugin_log("audio: streaming=%d\n", streaming);
       }
+      log_audio_state(&next_open, streaming_since, &logged_no_pcm, &logged_unseen);
       if (sceKernelUnlink(ORBISCAST_TRIGGER_OVERLAY) == 0) {
         oc_plugin_log("trigger: remote overlay\n");
         __atomic_store_n(&g_action, ACTION_OVERLAY, __ATOMIC_RELEASE);
@@ -534,20 +577,20 @@ static void *udp_worker(void *arg) {
       }
     }
     int sent_any = 0;
-    while (g_tail != g_head) {
-      uint32_t idx = g_tail % RING_SLOTS;
-      if (g_streaming && sock >= 0 && p_net_sendto && g_ring[idx].len > 0) {
-        int sr = p_net_sendto(sock, g_ring[idx].buf, g_ring[idx].len, 0, &dst, sizeof(dst));
-        if (sr != (int)g_ring[idx].len && !send_failed) {
+    uint32_t frames;
+    while ((frames = tap_mix(&g_mixer, mix)) != 0) {
+      if (g_streaming && sock >= 0 && p_net_sendto) {
+        int len = (int)(frames * 4u);
+        int sr = p_net_sendto(sock, mix, (size_t)len, 0, &dst, sizeof(dst));
+        if (sr != len && !send_failed) {
           send_failed = 1;
           oc_plugin_log("audio: UDP send failed rc=%d\n", sr);
         }
-        if (!g_logged_audio_tap && sr == (int)g_ring[idx].len) {
+        if (!g_logged_audio_tap && sr == len) {
           g_logged_audio_tap = 1;
-          oc_plugin_log("audio: first UDP PCM packet sent len=%u rc=%d\n", (unsigned)g_ring[idx].len, sr);
+          oc_plugin_log("audio: first UDP PCM packet sent len=%d rc=%d\n", len, sr);
         }
       }
-      g_tail++;
       sent_any = 1;
     }
     if (!sent_any) {
@@ -632,130 +675,81 @@ static int32_t hook_pad_read(int32_t handle, OrbisPadData *data, int32_t count) 
   return rc;
 }
 
-static inline int16_t clamp_s16(int32_t v) {
-  if (v > 32767) return 32767;
-  if (v < -32768) return -32768;
-  return (int16_t)v;
+static int find_untapped(int32_t handle) {
+  for (int i = 0; i < UNTAPPED_SLOTS; i++) {
+    if (g_untapped[i] == handle) return i;
+  }
+  return -1;
 }
 
-static inline int16_t clamp_f32_to_s16(float v) {
-  if (v > 1.0f) v = 1.0f;
-  if (v < -1.0f) v = -1.0f;
-  return (int16_t)(v * 32767.0f);
-}
-
-/* OrbisAudioOutParamFormat values (low byte of sceAudioOutOpen param):
- * 0=S16_MONO, 1=S16_STEREO, 2=S16_8CH, 3=FLOAT_MONO,
- * 4=FLOAT_STEREO, 5=FLOAT_8CH, 6=S16_8CH_STD, 7=FLOAT_8CH_STD. */
 static void tap_buffer(int32_t handle, const void *ptr) {
-  if (!ptr || !g_streaming) {
+  if (!ptr || handle <= 0 || !g_streaming) {
     return;
   }
-  tap_port_t port;
-  if (tap_index(g_ports, handle, &port) < 0 || atomic_flag_test_and_set(&g_writing)) return;
-  uint32_t grain = port.grain;
-  uint32_t fmt = port.fmt;
-
-  /* Split grains > MAX_PCM_FRAMES (e.g. 2048) so every UDP packet fits <= 4096 bytes. */
-  uint32_t offset = 0;
-  while (offset < grain) {
-    uint32_t frames = grain - offset;
-    if (frames > MAX_PCM_FRAMES) {
-      frames = MAX_PCM_FRAMES;
-    }
-    if ((g_head - g_tail) >= RING_SLOTS) {
-      break;
-    }
-    uint32_t idx = g_head % RING_SLOTS;
-    int16_t *dst = (int16_t *)g_ring[idx].buf;
-
-    if (fmt == 0u) {
-      const int16_t *src = (const int16_t *)ptr + offset;
-      for (uint32_t i = 0; i < frames; i++) {
-        dst[i * 2u] = src[i];
-        dst[i * 2u + 1u] = src[i];
-      }
-    } else if (fmt == 1u) {
-      const int16_t *src = (const int16_t *)ptr + offset * 2u;
-      memcpy(dst, src, frames * 4u);
-    } else if (fmt == 2u || fmt == 6u) {
-      const int16_t *src = (const int16_t *)ptr + offset * 8u;
-      for (uint32_t i = 0; i < frames; i++) {
-        const int16_t *f = src + i * 8u;
-        int32_t l = (int32_t)f[0] + ((int32_t)f[2] * 7) / 10 + (int32_t)f[4] / 2 + (int32_t)f[6] / 2;
-        int32_t r = (int32_t)f[1] + ((int32_t)f[2] * 7) / 10 + (int32_t)f[5] / 2 + (int32_t)f[7] / 2;
-        dst[i * 2u] = clamp_s16(l);
-        dst[i * 2u + 1u] = clamp_s16(r);
-      }
-    } else if (fmt == 3u) {
-      const float *src = (const float *)ptr + offset;
-      for (uint32_t i = 0; i < frames; i++) {
-        int16_t s = clamp_f32_to_s16(src[i]);
-        dst[i * 2u] = s;
-        dst[i * 2u + 1u] = s;
-      }
-    } else if (fmt == 4u) {
-      const float *src = (const float *)ptr + offset * 2u;
-      for (uint32_t i = 0; i < frames * 2u; i++) {
-        dst[i] = clamp_f32_to_s16(src[i]);
-      }
-    } else {
-      const float *src = (const float *)ptr + offset * 8u;
-      for (uint32_t i = 0; i < frames; i++) {
-        const float *f = src + i * 8u;
-        float l = f[0] + 0.707f * f[2] + 0.5f * f[4] + 0.5f * f[6];
-        float r = f[1] + 0.707f * f[2] + 0.5f * f[5] + 0.5f * f[7];
-        dst[i * 2u] = clamp_f32_to_s16(l);
-        dst[i * 2u + 1u] = clamp_f32_to_s16(r);
-      }
-    }
-
-    g_ring[idx].len = frames * 4u;
-    g_head++;
-    offset += frames;
+  int slot = tap_find(&g_mixer, handle);
+  if (slot >= 0) {
+    tap_push(&g_mixer.src[slot], ptr);
+  } else if (find_untapped(handle) < 0) {
+    g_unseen = handle;
   }
-  atomic_flag_clear(&g_writing);
+}
+
+static void record_open(int32_t h, int32_t type, uint32_t len, uint32_t freq, uint32_t param, int tapped) {
+  uint32_t i = atomic_fetch_add(&g_open_count, 1u);
+  if (i >= OPEN_LOG_SLOTS) {
+    return;
+  }
+  open_log_t *o = &g_opens[i];
+  o->handle = h;
+  o->type = type;
+  o->len = len;
+  o->freq = freq;
+  o->param = param;
+  o->tapped = tapped;
+  o->ready = 1;
 }
 
 static int32_t hook_audio_open(int32_t user_id, int32_t type, int32_t index, uint32_t len, uint32_t freq, uint32_t param) {
   int32_t h = Detour_Stub(&d_open.d, audio_open_fn, user_id, type, index, len, freq, param);
-  if (h > 0 && (type == 0 || type == 1) && freq == 48000) {
-    uint32_t fmt = param & 0xffu;
-    uint32_t grain = len & 0xffffu;
-    if (!atomic_flag_test_and_set(&g_logged_audio_open)) {
-      oc_plugin_log("audio: open h=%d type=%d grain=%u freq=%u fmt=%u\n", h, type, grain, freq, fmt);
-    }
-    if (tap_register(g_ports, (tap_port_t){h, grain, fmt})) {
-      ensure_worker_started();
-    }
+  int tapped = h > 0 && tap_type_supported(type) && freq == TAP_RATE &&
+               tap_register(&g_mixer, h, len, param & 0xffu);
+  if (h > 0 && !tapped) {
+    int free_slot = find_untapped(0);
+    if (free_slot >= 0) g_untapped[free_slot] = h;
+  }
+  record_open(h, type, len, freq, param, tapped);
+  if (h > 0) {
+    ensure_worker_started();
   }
   return h;
 }
 
 static int32_t hook_audio_close(int32_t handle) {
   /* The game can reuse the handle as soon as the native close returns. */
-  int slot = tap_index(g_ports, handle, NULL);
+  int slot = tap_find(&g_mixer, handle);
+  int untapped = handle > 0 ? find_untapped(handle) : -1;
   int32_t rc = Detour_Stub(&d_close.d, audio_close_fn, handle);
-  if (rc >= 0 && slot >= 0) g_ports[slot] = (tap_port_t){0};
-  return rc;
-}
-
-static int32_t hook_audio_output(int32_t handle, const void *ptr) {
-  int32_t rc = Detour_Stub(&d_output.d, audio_out_fn, handle, ptr);
   if (rc >= 0) {
-    tap_buffer(handle, ptr);
+    tap_unregister(&g_mixer, slot, handle);
+    if (untapped >= 0) g_untapped[untapped] = 0;
   }
   return rc;
 }
 
+/* Copy before the native call: afterwards the game may refill the buffer. */
+static int32_t hook_audio_output(int32_t handle, const void *ptr) {
+  tap_buffer(handle, ptr);
+  return Detour_Stub(&d_output.d, audio_out_fn, handle, ptr);
+}
+
 static int32_t hook_audio_outputs(OrbisAudioOutOutputParam *param, uint32_t num) {
-  int32_t rc = Detour_Stub(&d_outputs.d, audio_outs_fn, param, num);
-  if (rc >= 0 && param && num > 0) {
+  /* Bounded because the native call has not validated num yet. */
+  if (param && num <= OUTPUTS_MAX) {
     for (uint32_t i = 0; i < num; i++) {
       tap_buffer(param[i].handle, param[i].pointer);
     }
   }
-  return rc;
+  return Detour_Stub(&d_outputs.d, audio_outs_fn, param, num);
 }
 
 static int find_loaded_symbol(const char *sym, void **out_addr) {

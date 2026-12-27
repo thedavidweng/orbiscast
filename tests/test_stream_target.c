@@ -418,27 +418,152 @@ static void test_json_validate_object(void)
     assert(!ps4_json_validate_object("{}", 0));
 }
 
+static void tap_fill(int16_t *buf, size_t frames, int16_t value)
+{
+    for (size_t i = 0; i < frames * 2u; i++) buf[i] = value;
+}
+
 static void test_tap_ports(void)
 {
-    static tap_ports_t ports;
-    assert(!tap_register(ports, (tap_port_t){1, 0, 1}));
-    assert(!tap_register(ports, (tap_port_t){1, 256, 8}));
-    for (int i = 1; i <= TAP_PORT_COUNT; i++)
-        assert(tap_register(ports, (tap_port_t){i, 2048, 7}));
-    assert(!tap_register(ports, (tap_port_t){99, 256, 1}));
-    tap_port_t port;
-    int slot = tap_index(ports, 1, NULL);
+    static tap_mixer_t m;
+    assert(tap_type_supported(0) && tap_type_supported(1) && tap_type_supported(126));
+    assert(!tap_type_supported(2) && !tap_type_supported(3) && !tap_type_supported(4));
+    assert(!tap_type_supported(127));
+    assert(!tap_register(&m, 1, 0, 1));
+    assert(!tap_register(&m, 1, 256, 8));
+    assert(!tap_register(&m, 1, TAP_MAX_GRAIN + 1u, 1));
+    for (int i = 1; i <= TAP_SOURCES; i++)
+        assert(tap_register(&m, i, 2048, 7));
+    assert(!tap_register(&m, 99, 256, 1));
+    int slot = tap_find(&m, 1);
     assert(slot >= 0);
-    ports[slot] = (tap_port_t){0};
-    assert(tap_index(ports, 1, NULL) < 0);
-    assert(tap_register(ports, (tap_port_t){1, 256, 1}));
-    assert(tap_index(ports, 1, &port) == slot && port.grain == 256);
-    assert(tap_index(ports, 2, &port) >= 0 && port.fmt == 7);
+    tap_unregister(&m, slot, 2); /* stale handle: keeps the current owner */
+    assert(tap_find(&m, 1) == slot);
+    tap_unregister(&m, slot, 1);
+    assert(tap_find(&m, 1) < 0);
+    assert(tap_register(&m, 1, 256, 1));
+    assert(tap_find(&m, 1) == slot);
+}
+
+static void test_tap_mix_sums_ports(void)
+{
+    static tap_mixer_t m;
+    static int16_t a[256 * 2], b[512 * 2], out[TAP_MIX_FRAMES * 2u];
+    assert(tap_register(&m, 1, 256, 1));
+    assert(tap_register(&m, 2, 512, 1));
+    assert(tap_mix(&m, out) == 0);
+
+    /* A port that has not delivered yet does not hold the mix back. */
+    tap_fill(a, 256, 1000);
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 256 && out[0] == 1000);
+
+    tap_fill(b, 512, 30000);
+    tap_push(&m.src[1], b);
+    assert(tap_mix(&m, out) == 0); /* port 1 owes its next buffer */
+    tap_fill(a, 256, 500);
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 256 && out[0] == 30500 && out[511] == 30500);
+    tap_fill(a, 256, 5000);
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 256 && out[0] == 32767);
+    assert(tap_mix(&m, out) == 0);
+}
+
+/* Two ports at different grains must produce one stream at the real-time rate,
+ * not the sum of both lengths. */
+static void test_tap_mix_keeps_rate(void)
+{
+    static tap_mixer_t m;
+    static int16_t a[256 * 2], b[2048 * 2], out[TAP_MIX_FRAMES * 2u];
+    uint32_t total = 0, n;
+    assert(tap_register(&m, 1, 256, 1));
+    assert(tap_register(&m, 2, 2048, 1));
+    for (int tick = 0; tick < 64; tick++) {
+        tap_push(&m.src[0], a);
+        if (tick % 8 == 0) tap_push(&m.src[1], b);
+        while ((n = tap_mix(&m, out)) != 0) total += n;
+    }
+    assert(total == 64u * 256u);
+}
+
+static void test_tap_mix_stalled_port(void)
+{
+    static tap_mixer_t m;
+    static int16_t a[1024 * 2], out[TAP_MIX_FRAMES * 2u];
+    assert(tap_register(&m, 1, 1024, 1));
+    assert(tap_register(&m, 2, 1024, 1));
+    tap_push(&m.src[0], a);
+    tap_push(&m.src[1], a);
+    assert(tap_mix(&m, out) == 1024);
+    for (int i = 0; i < 3; i++) {
+        tap_push(&m.src[0], a);
+        assert(tap_mix(&m, out) == 0);
+    }
+    tap_push(&m.src[0], a);
+    for (int i = 0; i < 4; i++) assert(tap_mix(&m, out) == 1024);
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 1024); /* no further wait on the stalled port */
+
+    /* A closed port never holds the mix back. */
+    tap_push(&m.src[1], a);
+    assert(tap_mix(&m, out) == 0); /* resumed: the two are mixed together again */
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 1024);
+    tap_unregister(&m, 1, 2);
+    tap_push(&m.src[0], a);
+    assert(tap_mix(&m, out) == 1024);
+}
+
+static void test_tap_push(void)
+{
+    static tap_mixer_t m;
+    static int16_t out[TAP_MIX_FRAMES * 2u];
+    static float f[256 * 8];
+    assert(tap_register(&m, 1, 256, 5));
+    f[0] = 0.5f;
+    f[2] = 0.25f;
+    for (int i = 0; i < 100; i++) tap_push(&m.src[0], f); /* overflow drops */
+    uint32_t total = 0, n;
+    while ((n = tap_mix(&m, out)) != 0) {
+        if (!total) assert(out[0] == (int16_t)((0.5f + 0.707f * 0.25f) * 32767.0f));
+        total += n;
+    }
+    assert(total == TAP_FIFO_FRAMES);
+
+    static int16_t mono[256] = {7};
+    tap_unregister(&m, 0, 1);
+    assert(tap_register(&m, 2, 256, 0)); /* reuses the drained slot */
+    tap_push(&m.src[0], mono);
+    assert(tap_mix(&m, out) == 256 && out[0] == 7 && out[1] == 7);
+}
+
+static void test_tap_report(void)
+{
+    static tap_mixer_t m;
+    static int16_t a[2048 * 2], out[TAP_MIX_FRAMES * 2u];
+    assert(tap_register(&m, 1, 2048, 1));
+    for (uint32_t fed = 0; fed < TAP_SILENT_FRAMES; fed += 2048) {
+        assert(tap_report(&m.src[0]) == TAP_REPORT_NONE);
+        tap_push(&m.src[0], a);
+        while (tap_mix(&m, out)) {}
+    }
+    assert(tap_report(&m.src[0]) == TAP_REPORT_SILENT);
+    assert(tap_report(&m.src[0]) == TAP_REPORT_NONE);
+    a[5] = 1;
+    tap_push(&m.src[0], a);
+    assert(tap_report(&m.src[0]) == TAP_REPORT_SIGNAL);
+    assert(tap_report(&m.src[0]) == TAP_REPORT_NONE);
 }
 
 int main(void)
 {
     test_tap_ports();
+    test_tap_mix_sums_ports();
+    test_tap_mix_keeps_rate();
+    test_tap_mix_stalled_port();
+    test_tap_push();
+    test_tap_report();
     assert(ps4_stream_target_supported("rtmp://<ingest-host>/live/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("rtmps://live-api-s.facebook.com:443/rtmp/<STREAM_KEY>"));
     assert(ps4_stream_target_supported("http://<PS4_IP>:8080/stream"));
