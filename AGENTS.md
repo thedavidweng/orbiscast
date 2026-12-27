@@ -4,7 +4,6 @@
 
 ## Invariants
 
-- Keep this root `AGENTS.md` as the only agent instruction file. Do not add `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, or `.clinerules`.
 - Run `mise run gate` before every push. `hk.pkl` wires the same gate into `pre-push`.
 - Use Conventional Commits. Do not add agent co-author trailers or agent names to commits or branches.
 - Keep domain terms in `GLOSSARY.md` and durable architecture decisions in `docs/adr/NNNN-slug.md`.
