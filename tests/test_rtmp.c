@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -507,6 +508,13 @@ static void test_rtmp_bridge_accounts(void) {
   assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
   assert(ps4_rtmp_bridge_save_account("../Twitch", tw) != 0);
   assert(ps4_rtmp_bridge_save_account("Twitch", "not a url") != 0);
+
+  /* An account that can't be stored leaves the current address in use. */
+  assert(mkdir(ORBISCAST_DIR "/rtmp-youtube.cfg", 0700) == 0);
+  assert(ps4_rtmp_bridge_save_account("YouTube", yt) != 0);
+  assert(rmdir(ORBISCAST_DIR "/rtmp-youtube.cfg") == 0);
+  saved_address(url, sizeof(url));
+  assert(strcmp(url, tw) == 0);
 }
 
 static void test_audio_levels(void) {

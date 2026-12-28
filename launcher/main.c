@@ -546,8 +546,12 @@ static void json_get_nested_str(const char *j, const char *obj_key, const char *
   out[0] = '\0';
   const char *p = json_find_val(j, obj_key);
   if (!p || *p != '{') return;
-  const char *end = strchr(p, '}');
-  if (!end) return;
+  const char *end = p;
+  for (int quoted = 0; *end && (quoted || *end != '}'); end++) {
+    if (*end == '\\' && end[1]) end++;
+    else if (*end == '"') quoted = !quoted;
+  }
+  if (!*end) return;
   size_t len = (size_t)(end - p + 1);
   if (len >= 1024) len = 1023;
   char sub[1024];
@@ -621,11 +625,21 @@ static int account_save(uint16_t port, const char *service, const char *url) {
              : -1;
 }
 
+/* Streams to the previous account again when the settings that name the new one weren't stored. */
+static void account_restore(uint16_t port, const oc_accounts_t *a, const char *previous) {
+  if ((strcmp(previous, "Twitch") == 0 && a->tw_id[0]) || (strcmp(previous, "YouTube") == 0 && a->yt_name[0]))
+    (void)account_request(port, "select", previous, NULL);
+}
+
 static int account_select(uint16_t port, const char *service) {
   oc_accounts_t a;
+  char previous[sizeof(a.dest)];
   if (accounts_load(port, &a) != 0 || account_request(port, "select", service, NULL) != 0) return -1;
+  memcpy(previous, a.dest, sizeof(previous));
   snprintf(a.dest, sizeof(a.dest), "%s", service);
-  return accounts_store(port, &a);
+  if (accounts_store(port, &a) == 0) return 0;
+  account_restore(port, &a, previous);
+  return -1;
 }
 
 static int account_sign_out(uint16_t port, const char *service) {
@@ -1038,6 +1052,7 @@ static void *signin_worker(void *arg) {
   oc_accounts_t saved;
   int ok2 = accounts_load(si->port, &saved) == 0 && account_save(si->port, service, rtmp_url) == 0;
   if (ok2) {
+    const oc_accounts_t before = saved;
     if (si->is_youtube) {
       snprintf(saved.yt_name, sizeof(saved.yt_name), "%s", account.yt_name);
     } else {
@@ -1048,6 +1063,7 @@ static void *signin_worker(void *arg) {
     }
     snprintf(saved.dest, sizeof(saved.dest), "%s", service);
     ok2 = accounts_store(si->port, &saved) == 0;
+    if (!ok2 && strcmp(before.dest, service) != 0) account_restore(si->port, &before, before.dest);
   }
   if (si->poller) si->poller->wake_now = 1;
 
