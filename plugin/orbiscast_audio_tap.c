@@ -497,7 +497,7 @@ static int marker_exists(const char *path) {
   return 0;
 }
 
-static _Atomic int g_mic_wanted;
+static _Atomic int g_mic_wanted; /* volume in percent, 0 off */
 static _Atomic int g_mic_running;
 
 /* Reads the microphone while the broadcast is on and the user has turned it on. */
@@ -537,6 +537,7 @@ static void *mic_worker(void *arg) {
       oc_plugin_log("mic: input failed rc=0x%08x\n", (unsigned)rc);
       break;
     }
+    tap_gain(in, MIC_FRAMES, g_mic_wanted);
     tap_upsample3(in, MIC_FRAMES, up, &prev);
     tap_push(&g_mixer.src[slot], up);
     if (p_silent && (n++ & 63u) == 0) {
@@ -556,8 +557,18 @@ static void *mic_worker(void *arg) {
   return NULL;
 }
 
+static int read_mic_volume(void) {
+  char text[8] = {0};
+  int fd = sceKernelOpen(ORBISCAST_MIC_PATH, 0, 0);
+  if (fd < 0) return 0;
+  (void)sceKernelRead(fd, text, sizeof(text) - 1u);
+  sceKernelClose(fd);
+  int percent = atoi(text);
+  return percent < 0 || percent > TAP_MIC_MAX_PERCENT ? 0 : percent;
+}
+
 static void update_mic(void) {
-  g_mic_wanted = g_streaming && marker_exists(ORBISCAST_MIC_PATH);
+  g_mic_wanted = g_streaming ? read_mic_volume() : 0;
   if (!g_mic_wanted || g_mic_running) return;
   OrbisPthread thread;
   g_mic_running = 1;

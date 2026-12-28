@@ -687,7 +687,7 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     st->connected = json_get_bool(buf, "connected", 0);
     st->configured = json_get_bool(buf, "configured", 0);
     st->standby = json_get_bool(buf, "standby", 0);
-    st->mic = json_get_bool(buf, "mic", -1);
+    st->mic = strstr(buf, "\"mic\":") ? (int)json_get_u64(buf, "mic", 0) : -1;
     st->uptime_s = json_get_u64(buf, "uptime_s", 0);
     st->kbps = json_get_u64(buf, "kbps", 0);
     st->frames_sent = json_get_u64(buf, "frames_sent", 0);
@@ -1317,12 +1317,17 @@ int main(void) {
           if (fire_dir == 4 && menu_item + 1 < n) menu_item++;
           if ((pressed & (cancel_mask | enter_mask)) || fire_dir == 1) menu_shown = 0;
           if ((pressed & enter_mask) && menu_item < n && menu_item != current) {
-            int bitrate = menu_action == ACT_SWITCH_BITRATE;
+            int bitrate = menu_action == ACT_SWITCH_BITRATE, mic = menu_action == ACT_SWITCH_MIC;
             char path[64], resp[512];
-            snprintf(path, sizeof(path), bitrate ? "/capture/bitrate?kbps=%d" : "/capture/profile?height=%d", values[menu_item]);
-            if (http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp)) == 0) {
+            snprintf(path, sizeof(path),
+                     mic ? "/mic?volume=%d" : bitrate ? "/capture/bitrate?kbps=%d" : "/capture/profile?height=%d",
+                     values[menu_item]);
+            if (http_request((uint16_t)daemon_port, "POST", path, resp, sizeof(resp)) == 0 &&
+                (!mic || strstr(resp, "\"ok\":true"))) {
               pthread_mutex_lock(&poller.mu);
-              if (bitrate) {
+              if (mic) {
+                poller.state.mic = values[menu_item];
+              } else if (bitrate) {
                 poller.state.bitrate_kbps = values[menu_item];
                 poller.state.bitrate_changing = 1;
               } else {
@@ -1332,7 +1337,7 @@ int main(void) {
               poller.wake_now = 1;
               pthread_mutex_unlock(&poller.mu);
             } else {
-              snprintf(toast, sizeof(toast), bitrate ? "Couldn't change bitrate." : "Couldn't change resolution.");
+              snprintf(toast, sizeof(toast), mic ? "Couldn't change the microphone." : bitrate ? "Couldn't change bitrate." : "Couldn't change resolution.");
               toast_until = now + 4500;
             }
           }
@@ -1375,25 +1380,13 @@ int main(void) {
               }
               toast_until = now + 4500;
               poller.wake_now = 1;
-            } else if (cur->action_id == ACT_TOGGLE_MIC) {
-              int on = !st.mic;
-              if (http_request((uint16_t)daemon_port, "POST", on ? "/mic?on=1" : "/mic?on=0", resp, sizeof(resp)) == 0 &&
-                  strstr(resp, "\"ok\":true")) {
-                snprintf(toast, sizeof(toast), on ? "Microphone on." : "Microphone off.");
-                pthread_mutex_lock(&poller.mu);
-                poller.state.mic = on;
-                pthread_mutex_unlock(&poller.mu);
-              } else {
-                snprintf(toast, sizeof(toast), "Couldn't change the microphone. Try again.");
-              }
-              toast_until = now + 4500;
-              poller.wake_now = 1;
             } else if (cur->action_id == ACT_TOGGLE_REC) {
               (void)http_request((uint16_t)daemon_port, "POST", st.recording ? "/record/stop" : "/record/start", resp, sizeof(resp));
               snprintf(toast, sizeof(toast), "%s", st.recording ? "Recording stopped." : "Recording started.");
               toast_until = now + 4500;
               poller.wake_now = 1;
-            } else if (cur->action_id == ACT_SWITCH_RES || cur->action_id == ACT_SWITCH_BITRATE) {
+            } else if (cur->action_id == ACT_SWITCH_RES || cur->action_id == ACT_SWITCH_BITRATE ||
+                       cur->action_id == ACT_SWITCH_MIC) {
               int values[OC_MAX_OPTIONS];
               menu_action = cur->action_id;
               (void)oc_options(&st, menu_action, values, &menu_item);

@@ -122,7 +122,7 @@ body>main{display:none!important}
       </div>
       <div class="card row" id="oc-mic-card" hidden>
         <div style="flex:1;min-width:0"><h3>Microphone</h3><div class="small muted">Adds your headset microphone to the broadcast</div></div>
-        <button class="btn" id="oc-mic" role="switch" aria-checked="false" aria-label="Microphone" style="min-width:64px">Off</button>
+        <select id="oc-mic" aria-label="Microphone volume" style="width:auto"><option value="0">Off</option><option value="50">50%</option><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option></select>
       </div>
       <div class="card stack" id="oc-quality">
         <div class="row"><h3>Stream quality</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
@@ -360,8 +360,7 @@ body>main{display:none!important}
     $('oc-audio').textContent = !s.connected ? '—' : s.audio_sent ? 'Detected' : noAudio ? 'Not detected' : '—';
     $('oc-audio-stat').classList.toggle('warn', noAudio);
     $('oc-mic-card').hidden = s.mic === undefined;
-    $('oc-mic').textContent = s.mic ? 'On' : 'Off';
-    $('oc-mic').setAttribute('aria-checked', String(!!s.mic));
+    if(document.activeElement !== $('oc-mic')) $('oc-mic').value = String(s.mic || 0);
     const showSetup = editing || !s.configured;
     $('oc-setup').hidden = !showSetup;
     $('oc-dest').hidden = showSetup;
@@ -432,9 +431,10 @@ body>main{display:none!important}
     }catch(e){ toast('Couldn\'t change bitrate.'); renderQuality(); }
   };
 
-  $('oc-mic').onclick = async () => {
-    const on = !status.mic, j = await post('/mic?on=' + (on ? 1 : 0));
-    toast(j.ok ? 'Microphone ' + (on ? 'on.' : 'off.') : 'Couldn\'t change the microphone. Try again.');
+  $('oc-mic').onchange = async () => {
+    const v = +$('oc-mic').value, j = await post('/mic?volume=' + v);
+    toast(j.ok ? (v ? 'Microphone volume set to ' + v + '%.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.');
+    $('oc-mic').blur();
     refresh();
   };
 

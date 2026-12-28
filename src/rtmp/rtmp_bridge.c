@@ -4,6 +4,7 @@
 #include "rtmp_client.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -312,9 +313,29 @@ static void write_marker_file(const char *path, int on, mode_t mode) {
   }
 }
 
-int ps4_rtmp_bridge_set_mic(int on) {
-  write_marker_file(ORBISCAST_PLUGIN_MIC, on, 0644);
-  return (access(ORBISCAST_PLUGIN_MIC, F_OK) == 0) == (on != 0) ? 0 : -1;
+#ifdef PBS_PS4
+static int read_mic(void) {
+  int percent = 0;
+  FILE *f = fopen(ORBISCAST_PLUGIN_MIC, "r");
+  if (!f) return 0;
+  if (fscanf(f, "%d", &percent) != 1 || percent < 0 || percent > 200) percent = 0;
+  fclose(f);
+  return percent;
+}
+#endif
+
+int ps4_rtmp_bridge_set_mic(int percent) {
+  if (percent < 0 || percent > 200) return -1;
+  if (percent == 0) return unlink(ORBISCAST_PLUGIN_MIC) == 0 || errno == ENOENT ? 0 : -1;
+  /* Renamed into place: the plugin may read it at any moment. */
+  const char *tmp = ORBISCAST_PLUGIN_MIC ".tmp";
+  FILE *f = fopen(tmp, "w");
+  if (!f) return -1;
+  int ok = fprintf(f, "%d\n", percent) > 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok && chmod(tmp, 0644) == 0 && rename(tmp, ORBISCAST_PLUGIN_MIC) == 0) return 0;
+  unlink(tmp);
+  return -1;
 }
 
 static void write_state_marker(int on) {
@@ -919,9 +940,10 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
       live_service = infer_live_service(parsed.host);
     }
   }
-  /* Only the PS4 plugin can add the microphone; without this field the switch stays hidden. */
+  /* Only the PS4 plugin can add the microphone; without this field the setting stays hidden. */
 #ifdef PBS_PS4
-  const char *mic = access(ORBISCAST_PLUGIN_MIC, F_OK) == 0 ? "\"mic\":true," : "\"mic\":false,";
+  char mic[16];
+  snprintf(mic, sizeof(mic), "\"mic\":%d,", read_mic());
 #else
   const char *mic = "";
 #endif

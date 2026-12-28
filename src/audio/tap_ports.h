@@ -164,6 +164,12 @@ static inline void tap_push(tap_source_t *s, const void *ptr) {
   atomic_flag_clear(&s->busy);
 }
 
+#define TAP_MIC_MAX_PERCENT 200
+
+static inline void tap_gain(int16_t *pcm, uint32_t samples, int percent) {
+  for (uint32_t i = 0; i < samples; i++) pcm[i] = tap_clamp_s16((int32_t)pcm[i] * percent / 100);
+}
+
 /* Triples 16 kHz mono to 48 kHz. prev carries the last sample between buffers. */
 static inline void tap_upsample3(const int16_t *in, uint32_t frames, int16_t *out, int16_t *prev) {
   int32_t p = *prev;

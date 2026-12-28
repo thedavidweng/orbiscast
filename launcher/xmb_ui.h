@@ -24,7 +24,7 @@ typedef struct {
   char twitch_login[64];
   char twitch_id[64];
   char youtube_name[96];
-  int mic; /* -1: this daemon has no microphone switch */
+  int mic; /* volume in percent, 0 off; -1: this daemon has no microphone setting */
   int recording;
   uint64_t rec_seconds;
   int height;
@@ -63,7 +63,7 @@ enum {
   ACT_KEY_FACEBOOK = 11,
   ACT_KEY_RESTREAM = 12,
   ACT_SIGNOUT_YOUTUBE = 15,
-  ACT_TOGGLE_MIC = 16,
+  ACT_SWITCH_MIC = 16,
   ACT_STAR = 14, /* focusing the row swaps the QR card to the repository */
 };
 
@@ -79,6 +79,8 @@ static const char *const k_oc_cats[OC_CAT_COUNT] = {
 
 static const int k_oc_bitrate_presets[] = {1000, 1500, 2500, 3500, 4500, 6000, 8000, 10000};
 static const int k_oc_bitrate_preset_count = (int)(sizeof(k_oc_bitrate_presets) / sizeof(k_oc_bitrate_presets[0]));
+
+static const int k_oc_mic_volumes[] = {0, 50, 100, 150, 200};
 
 static inline const char *oc_bitrate_tier(int kbps) {
   switch (kbps) {
@@ -97,6 +99,15 @@ static inline const char *oc_bitrate_tier(int kbps) {
 /* The values a row offers in the side panel; *current is the index in use. */
 static inline int oc_options(const oc_state_t *st, int action_id, int *values, int *current) {
   int bitrate = action_id == ACT_SWITCH_BITRATE;
+  if (action_id == ACT_SWITCH_MIC) {
+    int n = (int)(sizeof(k_oc_mic_volumes) / sizeof(k_oc_mic_volumes[0]));
+    *current = 0;
+    for (int i = 0; i < n; i++) {
+      values[i] = k_oc_mic_volumes[i];
+      if (values[i] == st->mic) *current = i;
+    }
+    return n;
+  }
   const int *all = bitrate ? k_oc_bitrate_presets : st->resolutions;
   int count = bitrate ? k_oc_bitrate_preset_count : st->res_count;
   int in_use = bitrate ? st->bitrate_kbps : st->height;
@@ -113,6 +124,8 @@ static inline int oc_options(const oc_state_t *st, int action_id, int *values, i
 static inline void oc_format_option(int action_id, int value, char *out, size_t cap) {
   if (action_id == ACT_SWITCH_BITRATE)
     snprintf(out, cap, "%s \xc2\xb7 %.1f Mbps", oc_bitrate_tier(value), (double)value / 1000.0);
+  else if (action_id == ACT_SWITCH_MIC)
+    snprintf(out, cap, value ? "%d%%" : "Off", value);
   else
     snprintf(out, cap, "%dp", value);
 }
@@ -195,9 +208,9 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     if (st->mic >= 0) {
       snprintf(rows[n].title, sizeof(rows[n].title), "Microphone");
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Adds your headset microphone to the broadcast");
-      snprintf(rows[n].val, sizeof(rows[n].val), "%s", st->mic ? "On" : "Off");
+      oc_format_option(ACT_SWITCH_MIC, st->mic, rows[n].val, sizeof(rows[n].val));
       rows[n].disabled = 0;
-      rows[n].action_id = ACT_TOGGLE_MIC;
+      rows[n].action_id = ACT_SWITCH_MIC;
       n++;
     }
 
@@ -453,7 +466,7 @@ static void oc_render_menu(uint32_t *fb, const xmb_fonts_t *ft, const oc_state_t
   const float x = (float)XMB_W - w * p->menu_open;
   xmb_aa_rrect(fb, x, -2.0f, w + 2.0f, (float)XMB_H + 4.0f, 0.0f, xmb_argb(255, 20, 21, 23), 1.0f, xmb_argb(36, 255, 255, 255));
   xmb_draw_text(fb, ft, XMB_FONT_SB_36, x + 64.0f, 200.0f, xmb_argb(255, 247, 248, 248),
-                p->menu_action == ACT_SWITCH_BITRATE ? "Bitrate" : "Resolution", 0.0f);
+                p->menu_action == ACT_SWITCH_BITRATE ? "Bitrate" : p->menu_action == ACT_SWITCH_MIC ? "Microphone" : "Resolution", 0.0f);
 
   int values[OC_MAX_OPTIONS], current;
   int n = oc_options(st, p->menu_action, values, &current);

@@ -99,7 +99,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return r.ok ? j : {ok:false, error:j.error, message:j.message}; });
     }).catch(function(){ return {ok:false}; });
   }
-  function setMic(on){ return post('/mic?on=' + (on ? 1 : 0)).then(function(j){ note(j.ok ? 'Microphone ' + (on ? 'on.' : 'off.') : 'Couldn\'t change the microphone. Try again.'); }); }
+  function micText(v){ return v ? v + '%' : 'Off'; }
+  function switchMic(dir){
+    var list = [0, 50, 100, 150, 200], i = Math.max(0, list.indexOf(status.mic)), v = list[(i + dir + list.length) % list.length];
+    return post('/mic?volume=' + v).then(function(j){ if(j.ok) status.mic = v; note(j.ok ? (v ? 'Microphone volume set to ' + v + '%.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.'); });
+  }
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected.';
     if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
@@ -195,8 +199,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     ];
     if(s.mic !== undefined){
       out.push({
-        l:'Microphone', s:'Adds your headset microphone to the broadcast', v: s.mic ? 'On' : 'Off', arrows:true,
-        run: function(){ return setMic(!s.mic); }
+        l:'Microphone', s:'Adds your headset microphone to the broadcast', v: micText(s.mic), arrows:true,
+        run: function(dir){ return switchMic(dir || 1); }
       });
     }
     if(tw){

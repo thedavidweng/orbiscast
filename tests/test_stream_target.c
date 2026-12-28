@@ -455,6 +455,9 @@ static void test_tap_mic_upsample(void)
     assert(out[3] == 4000 && out[5] == 6000 && prev == 6000);
     tap_upsample3(second, 1, out, &prev); /* continues from the last buffer */
     assert(out[0] == 2000 && out[1] == -2000 && out[2] == -6000);
+    int16_t loud[2] = {1000, -30000};
+    tap_gain(loud, 2, 150);
+    assert(loud[0] == 1500 && loud[1] == -32768);
 }
 
 static void test_tap_mix_sums_ports(void)

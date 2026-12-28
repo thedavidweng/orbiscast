@@ -513,10 +513,11 @@ static void test_rtmp_bridge_mic(void) {
   char status_buf[640];
   assert(ps4_rtmp_bridge_set_mic(0) == 0);
   assert(ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf)) > 0);
-  assert(strstr(status_buf, "\"mic\":false") != NULL);
-  assert(ps4_rtmp_bridge_set_mic(1) == 0);
+  assert(strstr(status_buf, "\"mic\":0,") != NULL);
+  assert(ps4_rtmp_bridge_set_mic(150) == 0);
   assert(ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf)) > 0);
-  assert(strstr(status_buf, "\"mic\":true") != NULL);
+  assert(strstr(status_buf, "\"mic\":150,") != NULL);
+  assert(ps4_rtmp_bridge_set_mic(201) != 0 && ps4_rtmp_bridge_set_mic(-1) != 0);
   assert(ps4_rtmp_bridge_set_mic(0) == 0);
 }
 

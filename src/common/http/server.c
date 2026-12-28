@@ -1114,8 +1114,10 @@ static void *client_thread(void *arg) {
     if (rc == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
     else reply(fd, "application/json", "{\"ok\":false}", 12);
 #ifdef PBS_PS4
-  } else if (!strcmp(method, "POST") && (!strcmp(path, "/mic?on=1") || !strcmp(path, "/mic?on=0"))) {
-    if (ps4_rtmp_bridge_set_mic(path[8] == '1') == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
+  } else if (!strcmp(method, "POST") && !strncmp(path, "/mic?volume=", 12)) {
+    char *end = NULL;
+    long volume = strtol(path + 12, &end, 10);
+    if (end != path + 12 && !*end && volume >= 0 && volume <= 200 && ps4_rtmp_bridge_set_mic((int)volume) == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
     else reply(fd, "application/json", "{\"ok\":false}", 12);
 #endif
   } else if (!strcmp(method, "POST") && (!strcmp(path, "/rtmp/start") || !strncmp(path, "/rtmp/start?url=", 16))) {
