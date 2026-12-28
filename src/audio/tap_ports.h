@@ -166,8 +166,57 @@ static inline void tap_push(tap_source_t *s, const void *ptr) {
 
 #define TAP_MIC_MAX_PERCENT 200
 
-static inline void tap_gain(int16_t *pcm, uint32_t samples, int percent) {
-  for (uint32_t i = 0; i < samples; i++) pcm[i] = tap_clamp_s16((int32_t)pcm[i] * percent / 100);
+/* Evens out microphones: brings speech to about -18 LUFS at 100%, whatever the headset.
+ * Levels are mean squares of 16-bit samples; the rates assume 16 ms blocks. */
+#define TAP_AGC_TARGET 9.6e6f /* -20.5 dBFS in mono, which plays in both channels */
+#define TAP_AGC_QUIETEST 1100.0f /* -60 dBFS: nothing below this counts as speech */
+#define TAP_AGC_MIN_GAIN 0.25f
+#define TAP_AGC_MAX_GAIN 16.0f
+
+typedef struct {
+  float gain;   /* chosen from the speech level; starts at 4 */
+  float speech; /* smoothed level while someone speaks, 0 before the first word */
+  float floor;  /* background noise */
+  float peak;   /* loudest recent speech, so that quieter sounds in the room are left alone */
+  float used;   /* gain at the end of the previous block, volume included */
+} tap_agc_t;
+
+/* Leaves quiet samples alone and bends loud ones so that they stay below -1 dBFS. */
+static inline int16_t tap_soft_limit(float v) {
+  const float knee = 16384.0f, room = 29204.0f - 16384.0f;
+  float a = v < 0 ? -v : v;
+  if (a > knee) {
+    float over = a - knee;
+    a = knee + room * over / (over + room);
+  }
+  return (int16_t)(v < 0 ? -a : a);
+}
+
+static inline void tap_agc(tap_agc_t *s, int16_t *pcm, uint32_t samples, int percent) {
+  float mean = 0, level = 0;
+  if (samples == 0) return;
+  if (s->gain <= 0) s->gain = 4.0f;
+  for (uint32_t i = 0; i < samples; i++) mean += pcm[i];
+  mean /= (float)samples;
+  for (uint32_t i = 0; i < samples; i++) level += (pcm[i] - mean) * (pcm[i] - mean);
+  level /= (float)samples;
+
+  s->floor = level < s->floor || s->floor <= 0 ? level + 1.0f : s->floor * 1.0037f; /* 1 dB/s */
+  s->peak *= 0.9985f; /* 0.4 dB/s */
+  if (level > TAP_AGC_QUIETEST && level > s->floor * 8.0f && level * 32.0f > s->peak) {
+    if (level > s->peak) s->peak = level;
+    s->speech += (level - s->speech) * (s->speech > 0 ? 0.03f : 1.0f);
+    float out = s->speech * s->gain * s->gain;
+    if (out < TAP_AGC_TARGET * 0.9f) s->gain *= 1.011f;      /* up 6 dB/s */
+    else if (out > TAP_AGC_TARGET * 1.1f) s->gain *= 0.978f; /* down 12 dB/s */
+    if (s->gain < TAP_AGC_MIN_GAIN) s->gain = TAP_AGC_MIN_GAIN;
+    if (s->gain > TAP_AGC_MAX_GAIN) s->gain = TAP_AGC_MAX_GAIN;
+  }
+
+  float to = s->gain * (float)percent / 100.0f;
+  float step = (to - s->used) / (float)samples;
+  for (uint32_t i = 0; i < samples; i++) pcm[i] = tap_soft_limit((float)pcm[i] * (s->used += step));
+  s->used = to;
 }
 
 /* Triples 16 kHz mono to 48 kHz. prev carries the last sample between buffers. */

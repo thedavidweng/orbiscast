@@ -455,9 +455,49 @@ static void test_tap_mic_upsample(void)
     assert(out[3] == 4000 && out[5] == 6000 && prev == 6000);
     tap_upsample3(second, 1, out, &prev); /* continues from the last buffer */
     assert(out[0] == 2000 && out[1] == -2000 && out[2] == -6000);
-    int16_t loud[2] = {1000, -30000};
-    tap_gain(loud, 2, 150);
-    assert(loud[0] == 1500 && loud[1] == -32768);
+}
+
+/* Half a second of a 200 Hz square wave, then half a second of quiet noise, for 20 s. */
+static float agc_speech_level(int amplitude, int percent, int *peak, tap_agc_t *s)
+{
+    float sum = 0;
+    int blocks = 0;
+    *peak = 0;
+    memset(s, 0, sizeof(*s));
+    for (int b = 0; b < 1250; b++) {
+        int16_t pcm[256];
+        int speaking = (b / 31) % 2 == 0;
+        for (int i = 0; i < 256; i++) {
+            int sign = ((b * 256 + i) / 40) % 2 ? 1 : -1;
+            pcm[i] = (int16_t)(sign * (speaking ? amplitude : 5));
+        }
+        tap_agc(s, pcm, 256, percent);
+        if (b < 625 || !speaking) continue;
+        for (int i = 0; i < 256; i++) {
+            int a = pcm[i] < 0 ? -pcm[i] : pcm[i];
+            if (a > *peak) *peak = a;
+            sum += (float)a * (float)a / 256.0f;
+        }
+        blocks++;
+    }
+    return sum / (float)blocks;
+}
+
+static void test_tap_agc(void)
+{
+    tap_agc_t s;
+    int peak;
+    const int amplitudes[] = {300, 1000, 3000, 10000};
+    for (int i = 0; i < 4; i++) { /* quiet and loud headsets end up within 1.5 dB of the target */
+        float level = agc_speech_level(amplitudes[i], 100, &peak, &s);
+        assert(level > TAP_AGC_TARGET * 0.7f && level < TAP_AGC_TARGET * 1.4f);
+    }
+    float half = agc_speech_level(1000, 50, &peak, &s);
+    assert(half > TAP_AGC_TARGET * 0.17f && half < TAP_AGC_TARGET * 0.35f);
+    (void)agc_speech_level(32767, 200, &peak, &s);
+    assert(peak < 29204); /* never clips */
+    (void)agc_speech_level(5, 100, &peak, &s); /* only room noise: the gain stays put */
+    assert(s.gain == 4.0f && s.speech == 0);
 }
 
 static void test_tap_mix_sums_ports(void)
@@ -593,6 +633,7 @@ int main(void)
 {
     test_tap_ports();
     test_tap_mic_upsample();
+    test_tap_agc();
     test_tap_mix_sums_ports();
     test_tap_mix_keeps_rate();
     test_tap_mix_stalled_port();
