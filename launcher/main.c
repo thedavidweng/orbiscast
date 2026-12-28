@@ -1425,7 +1425,7 @@ int main(void) {
     int star = item < nshown && shown[item].action_id == ACT_STAR;
     const xmb_qr_t *card = star ? &star_qr : &qr;
     rp.qr = card->size > 0 ? card : NULL;
-    rp.qr_url = star ? OC_REPO_URL + sizeof("https://") - 1 : qr_url;
+    rp.qr_url = star ? &OC_REPO_URL[sizeof("https://") - 1] : qr_url;
     rp.qr_label = star ? "Scan to star on GitHub" : "Scan for Web Studio";
     rp.signing = si_active;
     rp.signin_title = si_title;
