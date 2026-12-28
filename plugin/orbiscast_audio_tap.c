@@ -537,7 +537,8 @@ static void *mic_worker(void *arg) {
       oc_plugin_log("mic: input failed rc=0x%08x\n", (unsigned)rc);
       break;
     }
-    tap_gain(in, MIC_FRAMES, g_mic_wanted);
+    /* Headset microphones come in quiet next to game audio, so 100% is twice the raw level. */
+    tap_gain(in, MIC_FRAMES, g_mic_wanted * 2);
     tap_upsample3(in, MIC_FRAMES, up, &prev);
     tap_push(&g_mixer.src[slot], up);
     if (p_silent && (n++ & 63u) == 0) {
