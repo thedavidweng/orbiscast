@@ -1,0 +1,50 @@
+name: Working firmware report
+description: Share a console and firmware version that runs OrbisCast.
+title: "Works on: "
+body:
+  - type: markdown
+    attributes:
+      value: Leave out stream keys, IP addresses and account names. This issue is public.
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console
+      options:
+        - PS4
+        - PS4 Slim
+        - PS4 Pro
+        - PS5
+        - PS5 Slim
+        - PS5 Pro
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: On the console, open Settings › System › System Information.
+      placeholder: "11.00"
+    validations:
+      required: true
+  - type: input
+    id: orbiscast
+    attributes:
+      label: OrbisCast version
+      placeholder: v01.06
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      options:
+        - label: OrbisCast starts
+        - label: Web Studio opens in a browser
+        - label: Live video reaches the streaming service
+        - label: Game audio is in the stream
+        - label: Recording on the console
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: For example the jailbreak used, the resolution, how long it ran, or what didn't work.

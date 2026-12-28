@@ -81,7 +81,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 <div class="items" id="items"></div>
 <div class="qr" id="qr" hidden>
   <span class="box" id="qr-svg" aria-hidden="true"></span>
-  <span class="l">Scan for Web Studio</span>
+  <span class="l" id="qr-label">Scan for Web Studio</span>
   <span class="u" id="qr-url"></span>
 </div>
 <div class="signin" id="signin" role="dialog" aria-labelledby="signin-title">
@@ -103,6 +103,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
+  var REPO_URL = 'https://github.com/thedavidweng/orbiscast'; // makeQrSvg takes at most 42 bytes
   var PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', 'Facebook Live':'rtmps://live-api-s.facebook.com:443/rtmp/', Restream:'rtmp://live.restream.io/live/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/'};
   var ICONS = {
     Broadcast:'M4 12a8 8 0 0 1 16 0 M7.5 12a4.5 4.5 0 0 1 9 0 M12 12v8 M12 12h.01',
@@ -319,7 +320,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       [ {l:'Record on console', s: rec.recording ? 'Recording · ' + clock(rec.recording_seconds) : 'Saves MP4 files on the console', v: rec.recording ? 'On' : 'Off', run:function(){ var stopping = !!rec.recording; return post(stopping ? '/record/stop' : '/record/start').then(function(){ if(stopping) return refreshRecordings(); }); }},
         {l:'Recordings', s: recordings.length ? recordings.length + ' on console · ' + (recordings.reduce(function(a, r){ return a + r.bytes; }, 0) / 1073741824).toFixed(1) + ' GB' : 'None yet', v:'Manage in Web Studio'} ],
       [ {l:'Quick menu', s:'Hold L1 + R1 + Touchpad in a game'}, {l:'Go live or end', s:'Hold L1 + R1 + L3 in a game'} ],
-      [ {l:'Web Studio', s:'Open ' + (studioUrl() || ('http://<PS4 IP>:' + studioPort())) + ' on a phone or laptop on the same network'}, {l:'PS4 IP address', s: s.lan_ip ? 'Detected on your local network' : 'Settings › Network › View Connection Status', v: s.lan_ip || ''}, {l:'Game audio', s: status.audio_sent ? 'Connected' : 'Starts with the first game you open', v:''} ]
+      [ {l:'Web Studio', s:'Open ' + (studioUrl() || ('http://<PS4 IP>:' + studioPort())) + ' on a phone or laptop on the same network'}, {l:'PS4 IP address', s: s.lan_ip ? 'Detected on your local network' : 'Settings › Network › View Connection Status', v: s.lan_ip || ''}, {l:'Game audio', s: status.audio_sent ? 'Connected' : 'Starts with the first game you open', v:''},
+        {l:'Star OrbisCast on GitHub', s:'Scan the code with your phone to support the project', qr:REPO_URL} ]
     ];
   }
 
@@ -375,15 +377,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
     $('state').textContent = s.standby ? 'Paused · Remote Play' : s.connected ? 'Live · ' + clock(s.uptime_s) : s.active ? 'Connecting…' : s.configured ? 'Ready · ' + (settings.dest || 'RTMP') : 'Not set up';
     var url = studioUrl();
     $('studio-hint').textContent = 'Web Studio: ' + (url || ('http://<PS4 IP>:' + studioPort()));
-    if(url){
-      if(url !== lastQrUrl){
-        var svg = makeQrSvg(url);
-        if(svg){ $('qr-svg').innerHTML = svg; $('qr-url').textContent = url; lastQrUrl = url; }
-      }
-      $('qr').hidden = !lastQrUrl;
-    } else {
-      $('qr').hidden = true;
+    var star = list[item].qr, target = star || url;
+    if(target && target !== lastQrUrl){
+      var svg = makeQrSvg(target);
+      if(svg){ $('qr-svg').innerHTML = svg; $('qr-url').textContent = star ? star.replace('https://', '') : url; lastQrUrl = target; }
     }
+    $('qr-label').textContent = star ? 'Scan to star on GitHub' : 'Scan for Web Studio';
+    $('qr').hidden = !target || !lastQrUrl;
   }
 
   function activate(){

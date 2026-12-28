@@ -61,7 +61,10 @@ enum {
   ACT_KEY_YOUTUBE = 10,
   ACT_KEY_FACEBOOK = 11,
   ACT_KEY_RESTREAM = 12,
+  ACT_STAR = 14, /* focusing the row swaps the QR card to the repository */
 };
+
+#define OC_REPO_URL "https://github.com/thedavidweng/orbiscast" /* the QR encoder takes at most 42 bytes */
 
 #define OC_CAT_COUNT 6
 #define OC_MAX_ROWS 10
@@ -389,6 +392,13 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].disabled = 0;
     rows[n].action_id = ACT_NONE;
     n++;
+
+    snprintf(rows[n].title, sizeof(rows[n].title), "Star OrbisCast on GitHub");
+    snprintf(rows[n].sub, sizeof(rows[n].sub), "Scan the code with your phone to support the project");
+    rows[n].val[0] = '\0';
+    rows[n].disabled = 0;
+    rows[n].action_id = ACT_STAR;
+    n++;
   }
   return n;
 }
@@ -407,6 +417,7 @@ typedef struct {
   const char *toast;
   const xmb_qr_t *qr;
   const char *qr_url;
+  const char *qr_label;
   int signing;
   const char *signin_title;
   const char *signin_url;
@@ -607,7 +618,7 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
       }
     }
 
-    /* 5. Bottom-left QR code card (when LAN IP is known): left=96, bottom=144, width=304 */
+    /* 5. Bottom-left QR code card (Web Studio, or the repository from its About row): left=96, bottom=144, width=304 */
     if (p->qr && p->qr->size > 0 && p->qr_url && p->qr_url[0]) {
       float qx = 96.0f;
       float qw = 304.0f;
@@ -618,7 +629,7 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
       float by = qy + 20.0f;
       xmb_aa_rrect(fb, bx, by, 232.0f, 232.0f, 14.0f, xmb_argb(255, 255, 255, 255), 0.0f, 0);
       xmb_draw_qr(fb, p->qr, (int)bx, (int)by, 232);
-      const char *ql = "Scan for Web Studio";
+      const char *ql = p->qr_label;
       float qlw = xmb_measure_text(ft, XMB_FONT_SB_20, ql);
       xmb_draw_text(fb, ft, XMB_FONT_SB_20, qx + (qw - qlw) * 0.5f, by + 246.0f,
                     xmb_argb(255, 247, 248, 248), ql, 0.0f);

@@ -48,6 +48,8 @@ PS5 support is experimental.
 | **PS5 FW 4.00–4.51** | **Experimental (not tested on a console by this project)** | Capture request reported working on 4.03 by a ProsperoSunshine contributor |
 | **PS5 FW 3.x, 5.00–8.40** | **Unproven** | Capture request derived from firmware dumps; no project has a confirmed stream on these versions |
 
+Running OrbisCast on a version that isn't marked verified? [Share your firmware version](https://github.com/thedavidweng/orbiscast/issues/new?template=firmware-report.yml) so others know it works.
+
 ---
 
 ## Installation

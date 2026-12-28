@@ -1114,6 +1114,8 @@ int main(void) {
   xmb_qr_t qr;
   memset(&qr, 0, sizeof(qr));
   char qr_url[96] = "";
+  xmb_qr_t star_qr;
+  xmb_qr_encode(OC_REPO_URL, &star_qr);
   oc_state_t prev_st;
   memset(&prev_st, 0, sizeof(prev_st));
   int force_redraw = 2;
@@ -1418,8 +1420,13 @@ int main(void) {
     rp.enter_cross = enter_cross;
     rp.port = (uint16_t)daemon_port;
     rp.toast = toast;
-    rp.qr = qr.size > 0 ? &qr : NULL;
-    rp.qr_url = qr_url;
+    oc_row_t shown[OC_MAX_ROWS];
+    int nshown = oc_build_rows(cat, (uint16_t)daemon_port, &st, shown);
+    int star = item < nshown && shown[item].action_id == ACT_STAR;
+    const xmb_qr_t *card = star ? &star_qr : &qr;
+    rp.qr = card->size > 0 ? card : NULL;
+    rp.qr_url = star ? OC_REPO_URL + sizeof("https://") - 1 : qr_url;
+    rp.qr_label = star ? "Scan to star on GitHub" : "Scan for Web Studio";
     rp.signing = si_active;
     rp.signin_title = si_title;
     rp.signin_url = si_url;
