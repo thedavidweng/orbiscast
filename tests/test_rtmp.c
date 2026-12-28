@@ -6,6 +6,10 @@
 #include "../src/rtmp/rtmp_bridge.h"
 #include "../src/rtmp/rtmp_client.h"
 
+#ifndef ORBISCAST_DIR
+#define ORBISCAST_DIR "/data/orbiscast"
+#endif
+
 #include <arpa/inet.h>
 #include <assert.h>
 #include <bearssl.h>
@@ -467,6 +471,44 @@ static void test_rtmps_loopback(void) {
   assert(mock.total_received > 6200);
 }
 
+static void saved_address(char *out, size_t cap) {
+  FILE *f = fopen(ORBISCAST_DIR "/rtmp.cfg", "r");
+  assert(f && fgets(out, (int)cap, f));
+  fclose(f);
+  out[strcspn(out, "\n")] = '\0';
+}
+
+static void test_rtmp_bridge_accounts(void) {
+  const char *tw = "rtmp://ingest.example.com/app/twitch-key", *yt = "rtmp://a.example.com/live2/youtube-key";
+  char url[256];
+  (void)ps4_rtmp_bridge_forget_account("Twitch");
+  (void)ps4_rtmp_bridge_forget_account("YouTube");
+  assert(ps4_rtmp_bridge_select_account("Twitch") != 0);
+
+  /* An address saved before accounts had their own file survives signing in to the other service. */
+  assert(ps4_rtmp_bridge_set_config(tw) == 0);
+  ps4_rtmp_bridge_keep_account("Twitch");
+  assert(ps4_rtmp_bridge_save_account("YouTube", yt) == 0);
+  saved_address(url, sizeof(url));
+  assert(strcmp(url, yt) == 0);
+  assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
+  saved_address(url, sizeof(url));
+  assert(strcmp(url, tw) == 0);
+
+  /* Keeping never overwrites the account's own address. */
+  assert(ps4_rtmp_bridge_set_config("rtmp://other.example.com/live/pasted") == 0);
+  ps4_rtmp_bridge_keep_account("Twitch");
+  assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
+  saved_address(url, sizeof(url));
+  assert(strcmp(url, tw) == 0);
+
+  assert(ps4_rtmp_bridge_forget_account("YouTube") == 0);
+  assert(ps4_rtmp_bridge_select_account("YouTube") != 0);
+  assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
+  assert(ps4_rtmp_bridge_save_account("../Twitch", tw) != 0);
+  assert(ps4_rtmp_bridge_save_account("Twitch", "not a url") != 0);
+}
+
 static void test_rtmp_bridge_standby_and_av(void) {
   char status_buf[512];
   ps4_rtmp_bridge_set_standby(1);
@@ -687,6 +729,7 @@ int run_rtmp_tests(void) {
   test_media_time();
   test_rtmp_loopback();
   test_rtmps_loopback();
+  test_rtmp_bridge_accounts();
   test_rtmp_bridge_standby_and_av();
   test_rtmp_bridge_ring_backpressure();
   test_startup_notifications();

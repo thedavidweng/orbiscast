@@ -175,14 +175,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
   }
 
   function listItems(){
-    var s = status, live = s.connected, tw = twitch(), locked = s.active || rec.recording || s.standby;
+    var s = status, live = s.connected, acct = OrbisAuth.active(settings), tw = settings.dest === 'Twitch' ? twitch() : null, locked = s.active || rec.recording || s.standby;
     var lockText = s.standby ? 'Locked while Remote Play is connected' : 'Locked while ' + (s.active ? 'live' : 'recording');
     var resList = cfg.resolutions || [];
     var fpsList = cfg.fps_options || [];
     var brList = cfg.bitrate_presets || [];
     var busyQ = !!(cfg.profile_changing || cfg.fps_changing || cfg.bitrate_changing);
     var liveDest = s.live_service || s.live_host || settings.dest || 'your server';
-    var destText = settings.dest ? settings.dest + (tw ? ' · @' + settings.twitch.login : settings.youtube ? ' · ' + settings.youtube.name : '') : 'Not set';
+    var destText = settings.dest ? settings.dest + (acct ? ' · ' + (acct.login ? '@' + acct.login : acct.name) : '') : 'Not set';
     var out = [
       { primary:true,
         l: s.active ? 'End broadcast' : 'Go live',

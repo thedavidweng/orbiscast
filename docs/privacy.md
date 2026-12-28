@@ -19,7 +19,7 @@ By signing in with YouTube you agree to the [YouTube Terms of Service](https://w
 
 ## Removing access
 
-Choosing another destination in OrbisCast removes the sign-in. Everything OrbisCast stores is in the `/data/orbiscast` folder on the console; delete that folder, for example over FTP, to remove it all. You can also revoke access at any time: for Google at [Google security settings](https://security.google.com/settings/security/permissions), and for Twitch under Settings › Connections.
+Switching between Twitch and YouTube keeps both sign-ins. **Sign out** removes an account from the console. Everything OrbisCast stores is in the `/data/orbiscast` folder on the console; delete that folder, for example over FTP, to remove it all. You can also revoke access at any time: for Google at [Google security settings](https://security.google.com/settings/security/permissions), and for Twitch under Settings › Connections.
 
 OrbisCast's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 

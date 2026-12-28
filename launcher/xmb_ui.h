@@ -54,13 +54,14 @@ enum {
   ACT_SWITCH_BITRATE = 13,
   ACT_SIGNIN_TWITCH = 4,
   ACT_SIGNIN_YOUTUBE = 5,
-  ACT_SIGNOUT = 6,
+  ACT_SIGNOUT_TWITCH = 6,
   ACT_KEY_BILIBILI = 7,
   ACT_KEY_CUSTOM = 8,
   ACT_KEY_TWITCH = 9,
   ACT_KEY_YOUTUBE = 10,
   ACT_KEY_FACEBOOK = 11,
   ACT_KEY_RESTREAM = 12,
+  ACT_SIGNOUT_YOUTUBE = 15,
   ACT_STAR = 14, /* focusing the row swaps the QR card to the repository */
 };
 
@@ -128,7 +129,8 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
                                          : (st->dest[0] ? st->dest : (st->live_host[0] ? st->live_host : "your RTMP server"));
   int has_tw = (st->twitch_login[0] != '\0');
   int has_yt = (st->youtube_name[0] != '\0');
-  int no_acct = (!has_tw && !has_yt);
+  int tw_on = has_tw && strcmp(st->dest, "Twitch") == 0;
+  int yt_on = has_yt && strcmp(st->dest, "YouTube") == 0;
 
   if (cat == 0) { /* Broadcast */
     oc_format_clock(st->uptime_s, clk, sizeof(clk));
@@ -225,8 +227,8 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
   } else if (cat == 1) { /* Destination */
     if (has_tw) {
       snprintf(rows[n].title, sizeof(rows[n].title), "Twitch \xc2\xb7 @%s", st->twitch_login);
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Signed in \xc2\xb7 key synced to console");
-      snprintf(rows[n].val, sizeof(rows[n].val), "Selected");
+      snprintf(rows[n].sub, sizeof(rows[n].sub), tw_on ? "Signed in \xc2\xb7 key synced to console" : "Signed in \xc2\xb7 select to stream here");
+      snprintf(rows[n].val, sizeof(rows[n].val), "%s", tw_on ? "Selected" : "");
     } else {
       snprintf(rows[n].title, sizeof(rows[n].title), "Sign in with Twitch");
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Gets your stream key from your Twitch account");
@@ -238,8 +240,8 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
 
     if (has_yt) {
       snprintf(rows[n].title, sizeof(rows[n].title), "YouTube \xc2\xb7 %s", st->youtube_name);
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Signed in \xc2\xb7 key synced to console");
-      snprintf(rows[n].val, sizeof(rows[n].val), "Selected");
+      snprintf(rows[n].sub, sizeof(rows[n].sub), yt_on ? "Signed in \xc2\xb7 key synced to console" : "Signed in \xc2\xb7 select to stream here");
+      snprintf(rows[n].val, sizeof(rows[n].val), "%s", yt_on ? "Selected" : "");
     } else {
       snprintf(rows[n].title, sizeof(rows[n].title), "Sign in with YouTube");
       snprintf(rows[n].sub, sizeof(rows[n].sub), "Gets your stream key from your YouTube account");
@@ -249,17 +251,24 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_SIGNIN_YOUTUBE;
     n++;
 
-    if (has_tw || has_yt) {
-      snprintf(rows[n].title, sizeof(rows[n].title), "Sign out");
-      snprintf(rows[n].sub, sizeof(rows[n].sub), "Remove saved %s account from console",
-               has_yt ? "YouTube" : "Twitch");
+    if (has_tw) {
+      snprintf(rows[n].title, sizeof(rows[n].title), "Sign out of Twitch");
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Removes @%s from the console", st->twitch_login);
       rows[n].val[0] = '\0';
       rows[n].disabled = 0;
-      rows[n].action_id = ACT_SIGNOUT;
+      rows[n].action_id = ACT_SIGNOUT_TWITCH;
+      n++;
+    }
+    if (has_yt) {
+      snprintf(rows[n].title, sizeof(rows[n].title), "Sign out of YouTube");
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Removes %s from the console", st->youtube_name);
+      rows[n].val[0] = '\0';
+      rows[n].disabled = 0;
+      rows[n].action_id = ACT_SIGNOUT_YOUTUBE;
       n++;
     }
 
-    int fb_sel = (no_acct && strcmp(st->dest, "Facebook Live") == 0);
+    int fb_sel = (strcmp(st->dest, "Facebook Live") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Facebook Live");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
              fb_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Facebook Live stream key");
@@ -268,7 +277,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_KEY_FACEBOOK;
     n++;
 
-    int rs_sel = (no_acct && strcmp(st->dest, "Restream") == 0);
+    int rs_sel = (strcmp(st->dest, "Restream") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Restream");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
              rs_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Restream stream key");
@@ -277,7 +286,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_KEY_RESTREAM;
     n++;
 
-    int bili_sel = (no_acct && strcmp(st->dest, "Bilibili") == 0);
+    int bili_sel = (strcmp(st->dest, "Bilibili") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Bilibili");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
              bili_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Bilibili stream key");
@@ -286,7 +295,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_KEY_BILIBILI;
     n++;
 
-    int cust_sel = (no_acct && strcmp(st->dest, "Custom RTMP") == 0);
+    int cust_sel = (strcmp(st->dest, "Custom RTMP") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Custom RTMP");
     snprintf(rows[n].sub, sizeof(rows[n].sub), "Enter a full rtmp:// or rtmps:// address with the key");
     snprintf(rows[n].val, sizeof(rows[n].val), "%s", cust_sel ? "Selected" : "");
@@ -294,7 +303,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_KEY_CUSTOM;
     n++;
 
-    int twk_sel = (no_acct && strcmp(st->dest, "Twitch") == 0);
+    int twk_sel = (!has_tw && strcmp(st->dest, "Twitch") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "Twitch stream key");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
              twk_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your Twitch stream key");
@@ -303,7 +312,7 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_KEY_TWITCH;
     n++;
 
-    int ytk_sel = (no_acct && strcmp(st->dest, "YouTube") == 0);
+    int ytk_sel = (!has_yt && strcmp(st->dest, "YouTube") == 0);
     snprintf(rows[n].title, sizeof(rows[n].title), "YouTube stream key");
     snprintf(rows[n].sub, sizeof(rows[n].sub),
              ytk_sel ? "Selected \xc2\xb7 key saved on console" : "Enter your YouTube stream key");

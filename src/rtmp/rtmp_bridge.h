@@ -13,6 +13,12 @@ int ps4_rtmp_ring_audio_full(size_t count);
 
 int ps4_rtmp_bridge_set_config(const char *url);
 int ps4_rtmp_bridge_has_config(void);
+/* service is "Twitch" or "YouTube". save and select also make the address the active destination. */
+int ps4_rtmp_bridge_save_account(const char *service, const char *url);
+int ps4_rtmp_bridge_select_account(const char *service);
+int ps4_rtmp_bridge_forget_account(const char *service);
+/* Stores the active address for a service signed in before addresses were kept per service. */
+void ps4_rtmp_bridge_keep_account(const char *service);
 void ps4_rtmp_bridge_set_bitrate_kbps(int kbps);
 int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int audio_rate, int audio_channels);
 void ps4_rtmp_bridge_set_sps_pps(const uint8_t *sps, size_t sps_len, const uint8_t *pps, size_t pps_len);

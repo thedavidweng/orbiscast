@@ -318,6 +318,13 @@ body>main{display:none!important}
   }
   async function loadSettings(){ const r = await fetch('/oc/settings', {cache:'no-store'}); settings = r.ok ? await r.json() : {}; }
 
+  function twitch(){ return settings.dest === 'Twitch' && settings.twitch || null; }
+  // Chat and stream info belong to the destination being left.
+  function leaveTwitch(){
+    if(chatWs){ chatWs.close(); chatWs = null; }
+    $('oc-chat').textContent = ''; $('oc-title').value = ''; $('oc-game').value = '';
+    titleDirty = gameDirty = false;
+  }
   function helix(method, path, body){ return settings.twitch ? OrbisAuth.helix(settings, method, path, body) : Promise.resolve(null); }
 
   // Move the console player, recorder and settings from the base page into this layout.
@@ -339,7 +346,7 @@ body>main{display:none!important}
   }
 
   function render(){
-    const s = status, dest = settings.dest, tw = settings.twitch && settings.twitch.login, yt = settings.youtube && settings.youtube.name;
+    const s = status, dest = settings.dest, acct = OrbisAuth.active(settings), tw = acct && acct.login, yt = acct && !acct.login && acct.name;
     const state = s.standby ? 'standby' : s.connected ? 'live' : s.active ? 'connecting' : s.configured ? 'ready' : 'setup';
     root.dataset.state = state;
     $('oc-pill').textContent = {standby:'Paused · Remote Play', live:'Live · ' + clock(s.uptime_s), connecting:'Connecting…', ready:'Ready', setup:'Not set up'}[state];
@@ -370,7 +377,8 @@ body>main{display:none!important}
     document.querySelectorAll('#oc .seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dest === pick)));
     const oauth = pick === 'Twitch' || pick === 'YouTube';
     $('oc-signin').hidden = !oauth || keyMode;
-    $('oc-login').textContent = 'Sign in with ' + pick;
+    const saved = settings[pick.toLowerCase()];
+    $('oc-login').textContent = saved ? 'Use ' + pick + ' · ' + (saved.login ? '@' + saved.login : saved.name) : 'Sign in with ' + pick;
     $('oc-key-form').hidden = oauth && !keyMode;
     $('oc-server-field').hidden = pick !== 'Custom';
     const help = KEY_HELP[pick];
@@ -444,17 +452,11 @@ body>main{display:none!important}
   $('oc-game').addEventListener('input', () => { gameDirty = true; });
 
   $('oc-signout').onclick = async () => {
-    const prev = settings.twitch ? 'Twitch' : settings.youtube ? 'YouTube' : '';
+    const prev = OrbisAuth.active(settings) && settings.dest;
     if(!prev) return;
-    const next = Object.assign({}, settings);
-    delete next.twitch; delete next.youtube;
-    try{ await OrbisAuth.save(next); }
+    try{ await OrbisAuth.signOut(settings, prev); }
     catch(e){ toast(OrbisAuth.message(e)); return; }
-    settings = next;
-    if(chatWs){ chatWs.close(); chatWs = null; }
-    $('oc-chat').textContent = '';
-    $('oc-title').value = ''; $('oc-game').value = '';
-    titleDirty = gameDirty = false;
+    leaveTwitch();
     toast('Signed out of ' + prev + '. Stream key stays saved on the console.');
     render();
   };
@@ -473,13 +475,9 @@ body>main{display:none!important}
     const j = await post('/rtmp/config', url);
     if(!j.ok){ toast('That stream address isn\'t valid. Check the server URL and key.'); return; }
     const destLabel = pick === 'Custom' ? 'Custom RTMP' : pick === 'Facebook' ? 'Facebook Live' : pick;
-    const next = Object.assign({}, settings, {dest: destLabel});
-    delete next.twitch; delete next.youtube;
-    try{ await OrbisAuth.save(next); }
+    try{ await OrbisAuth.useKey(settings, destLabel); }
     catch(e){ toast(OrbisAuth.message(e)); return; }
-    settings = next; keyMode = false;
-    if(chatWs){ chatWs.close(); chatWs = null; }
-    titleDirty = gameDirty = false;
+    keyMode = false; leaveTwitch();
     $('oc-key').value = ''; editing = false;
     toast(settings.dest + ' key saved on the console.');
     refresh();
@@ -490,6 +488,15 @@ body>main{display:none!important}
   $('oc-login').onclick = async () => {
     const service = pick;
     stopSignIn();
+    if(settings[service.toLowerCase()]){
+      try{
+        await OrbisAuth.select(settings, service);
+        editing = false; leaveTwitch();
+        toast('Destination set to ' + service + '.');
+        refresh(); syncTwitch();
+      }catch(e){ toast(OrbisAuth.message(e)); }
+      return;
+    }
     const flow = signing = OrbisAuth.signIn(service, (code, url) => {
       $('oc-usercode').textContent = code;
       $('oc-link').href = url;
@@ -501,7 +508,7 @@ body>main{display:none!important}
       if(signing !== flow) return;
       await OrbisAuth.apply(settings, acct);
       signing = null; editing = false; $('oc-code').hidden = true;
-      titleDirty = gameDirty = false;
+      leaveTwitch();
       toast('Signed in as ' + acct.name + '. Stream key saved on the console.');
       refresh(); syncTwitch();
     }catch(e){
@@ -511,10 +518,10 @@ body>main{display:none!important}
   };
 
   async function syncTwitch(){
-    const a = settings.twitch; if(!a) return;
+    const a = twitch(); if(!a) return;
     const reqId = a.id;
     const ch = await helix('GET', 'channels?broadcaster_id=' + encodeURIComponent(reqId));
-    if(!settings.twitch || settings.twitch.id !== reqId) return;
+    if(!twitch() || twitch().id !== reqId) return;
     if(ch && ch.data && ch.data[0]){
       if(!titleDirty && document.activeElement !== $('oc-title')) $('oc-title').value = ch.data[0].title || '';
       if(!gameDirty && document.activeElement !== $('oc-game')) $('oc-game').value = ch.data[0].game_name || '';
@@ -523,7 +530,7 @@ body>main{display:none!important}
   }
 
   $('oc-apply').onclick = async () => {
-    const a = settings.twitch; if(!a || !a.id) return;
+    const a = twitch(); if(!a || !a.id) return;
     const body = {title:$('oc-title').value.trim()}, g = $('oc-game').value.trim();
     let matchedGame = null;
     if(g){
@@ -539,7 +546,7 @@ body>main{display:none!important}
   };
 
   $('oc-clip').onclick = async () => {
-    const a = settings.twitch; if(!a || !a.id) return;
+    const a = twitch(); if(!a || !a.id) return;
     const cr = await helix('POST', 'clips?broadcaster_id=' + encodeURIComponent(a.id));
     toast(cr && cr.data && cr.data[0] ? 'Clip saved. Edit it on Twitch.' : 'Couldn\'t create a clip. Twitch needs the stream to be live.');
   };
@@ -562,7 +569,7 @@ body>main{display:none!important}
     };
   }
   $('oc-chat-send').onclick = async () => {
-    const a = settings.twitch, txt = $('oc-chat-in').value.trim();
+    const a = twitch(), txt = $('oc-chat-in').value.trim();
     if(!a || !a.id || !txt) return;
     const r = await helix('POST', 'chat/messages', {broadcaster_id:a.id, sender_id:a.id, message:txt});
     if(r) $('oc-chat-in').value = '';

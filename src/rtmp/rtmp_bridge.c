@@ -17,9 +17,11 @@
 
 #define RTMP_MAX_RECONNECTS 5
 #define AAC_FRAME_SAMPLES 1024
+#ifndef ORBISCAST_DIR
 #define ORBISCAST_DIR "/data/orbiscast"
-#define ORBISCAST_CFG "/data/orbiscast/rtmp.cfg"
-#define ORBISCAST_STATE "/data/orbiscast/streaming"
+#endif
+#define ORBISCAST_CFG ORBISCAST_DIR "/rtmp.cfg"
+#define ORBISCAST_STATE ORBISCAST_DIR "/streaming"
 #define ORBISCAST_PLUGIN_STATE "/data/GoldHEN/orbiscast_streaming"
 
 #ifdef ORBISCAST_PS4_NOTIFY
@@ -256,27 +258,41 @@ uint64_t ps4_rtmp_media_time(uint64_t last_us, int64_t step_us, uint64_t now_us)
   return (uint64_t)(next > earliest ? next : earliest);
 }
 
+static int read_url_file(const char *path, char *out, size_t cap) {
+  FILE *f = fopen(path, "r");
+  if (!f) {
+    return -1;
+  }
+  int ok = fgets(out, (int)cap, f) != NULL;
+  fclose(f);
+  if (!ok) {
+    return -1;
+  }
+  out[strcspn(out, "\r\n")] = '\0';
+  ps4_rtmp_url_t parsed;
+  return ps4_rtmp_parse_url(out, &parsed) == 0 ? 0 : -1;
+}
+
+static int write_url_file(const char *path, const char *url) {
+  mkdir(ORBISCAST_DIR, 0700);
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) {
+    return -1;
+  }
+  size_t n = strlen(url);
+  int ok = write(fd, url, n) == (ssize_t)n && write(fd, "\n", 1) == 1;
+  return close(fd) == 0 && ok ? 0 : -1;
+}
+
 static void load_saved_config_locked(void) {
   if (bridge.config_loaded) {
     return;
   }
   bridge.config_loaded = 1;
-  FILE *f = fopen(ORBISCAST_CFG, "r");
-  if (!f) {
-    return;
-  }
   char line[PS4_RTMP_MAX_URL];
-  if (fgets(line, sizeof(line), f)) {
-    size_t n = strlen(line);
-    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) {
-      line[--n] = '\0';
-    }
-    ps4_rtmp_url_t parsed;
-    if (ps4_rtmp_parse_url(line, &parsed) == 0) {
-      snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", line);
-    }
+  if (read_url_file(ORBISCAST_CFG, line, sizeof(line)) == 0) {
+    snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", line);
   }
-  fclose(f);
 }
 
 static void write_marker_file(const char *path, int on, mode_t mode) {
@@ -310,17 +326,59 @@ int ps4_rtmp_bridge_set_config(const char *url) {
   bridge.config_loaded = 1;
   pthread_mutex_unlock(&bridge.lock);
 
-  mkdir(ORBISCAST_DIR, 0700);
-  int fd = open(ORBISCAST_CFG, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd >= 0) {
-    size_t n = strlen(url);
-    ssize_t r1 = write(fd, url, n);
-    ssize_t r2 = write(fd, "\n", 1);
-    (void)r1;
-    (void)r2;
-    close(fd);
-  }
+  (void)write_url_file(ORBISCAST_CFG, url);
   return 0;
+}
+
+/* Each signed-in service keeps its own stream address, so switching needs no new sign-in. */
+static const char *account_file(const char *service) {
+  if (service && strcmp(service, "Twitch") == 0) {
+    return ORBISCAST_DIR "/rtmp-twitch.cfg";
+  }
+  if (service && strcmp(service, "YouTube") == 0) {
+    return ORBISCAST_DIR "/rtmp-youtube.cfg";
+  }
+  return NULL;
+}
+
+int ps4_rtmp_bridge_save_account(const char *service, const char *url) {
+  const char *path = account_file(service);
+  if (!path || ps4_rtmp_bridge_set_config(url) != 0) {
+    return -1;
+  }
+  return write_url_file(path, url);
+}
+
+int ps4_rtmp_bridge_select_account(const char *service) {
+  const char *path = account_file(service);
+  char url[PS4_RTMP_MAX_URL];
+  if (!path || read_url_file(path, url, sizeof(url)) != 0) {
+    return -1;
+  }
+  return ps4_rtmp_bridge_set_config(url);
+}
+
+int ps4_rtmp_bridge_forget_account(const char *service) {
+  const char *path = account_file(service);
+  if (!path) {
+    return -1;
+  }
+  return unlink(path) == 0 || access(path, F_OK) != 0 ? 0 : -1;
+}
+
+void ps4_rtmp_bridge_keep_account(const char *service) {
+  const char *path = account_file(service);
+  if (!path || access(path, F_OK) == 0) {
+    return;
+  }
+  char url[PS4_RTMP_MAX_URL];
+  pthread_mutex_lock(&bridge.lock);
+  load_saved_config_locked();
+  snprintf(url, sizeof(url), "%s", bridge.saved_url);
+  pthread_mutex_unlock(&bridge.lock);
+  if (url[0]) {
+    (void)write_url_file(path, url);
+  }
 }
 
 int ps4_rtmp_bridge_has_config(void) {

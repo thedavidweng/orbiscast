@@ -22,6 +22,7 @@ var OrbisAuth = (function(){
     account:'Couldn\'t read your account details. Try again.',
     rtmp:'The console rejected that stream address. Try again.',
     settings:'Couldn\'t save settings on the console. Try again.',
+    select:'The saved stream key is missing. Sign out, then sign in again.',
     liveStreamingNotEnabled:'Live streaming isn\'t turned on for this channel. Turn it on at youtube.com/features, then sign in again.'
   };
 
@@ -121,25 +122,56 @@ var OrbisAuth = (function(){
       .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ if(!r.ok || !j || !j.ok) return fail('settings'); return j; }); });
   }
 
-  // Saves a signed-in account's stream address and settings on the console.
+  function daemon(path, body){
+    return fetch(path, {method:'POST', headers:{'Content-Type':'text/plain'}, body:body || ''})
+      .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return !!(r.ok && j && j.ok); }); });
+  }
+
+  // Saves the settings changed by edit() and, once stored, applies them to the caller's copy.
+  function update(settings, edit){
+    var next = clone(settings);
+    edit(next);
+    return save(next).then(function(j){ edit(settings); return j; });
+  }
+
+  // The signed-in account being streamed to, or null when the destination uses a pasted key.
+  function active(settings){
+    var d = settings && settings.dest;
+    return (d === 'Twitch' && settings.twitch) || (d === 'YouTube' && settings.youtube) || null;
+  }
+
+  // Saves a signed-in account's stream address and settings on the console, and streams to it.
+  // The other service stays signed in.
   function apply(settings, account){
-    return fetch('/rtmp/config', {method:'POST', headers:{'Content-Type':'text/plain'}, body:account.url})
-      .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return r.ok && j && j.ok; }); })
-      .then(function(ok){
-        if(!ok) return fail('rtmp');
-        var next = clone(settings);
-        next.dest = account.dest;
-        delete next.twitch; delete next.youtube;
-        if(account.twitch) next.twitch = account.twitch;
-        if(account.youtube) next.youtube = account.youtube;
-        return save(next).then(function(j){
-          settings.dest = next.dest;
-          delete settings.twitch; delete settings.youtube;
-          if(next.twitch) settings.twitch = next.twitch;
-          if(next.youtube) settings.youtube = next.youtube;
-          return j;
-        });
+    return daemon('/rtmp/account?save=' + account.dest, account.url).then(function(ok){
+      if(!ok) return fail('rtmp');
+      return update(settings, function(s){
+        s.dest = account.dest;
+        if(account.twitch) s.twitch = account.twitch;
+        if(account.youtube) s.youtube = account.youtube;
       });
+    });
+  }
+
+  // Streams to an account that is already signed in.
+  function select(settings, name){
+    return daemon('/rtmp/account?select=' + name).then(function(ok){
+      if(!ok) return fail('select');
+      return update(settings, function(s){ s.dest = name; });
+    });
+  }
+
+  function signOut(settings, name){
+    return daemon('/rtmp/account?forget=' + name).then(function(ok){
+      if(!ok) return fail('settings');
+      return update(settings, function(s){ delete s[name.toLowerCase()]; });
+    });
+  }
+
+  // Records a destination whose key was pasted. A pasted Twitch or YouTube key replaces that sign-in.
+  function useKey(settings, name){
+    var out = settings[name.toLowerCase()] ? signOut(settings, name) : Promise.resolve();
+    return out.then(function(){ return update(settings, function(s){ s.dest = name; }); });
   }
 
   // Calls the Twitch API for the signed-in account, refreshing its token once when it has expired.
@@ -173,5 +205,5 @@ var OrbisAuth = (function(){
 
   function message(err){ return MESSAGES[err && err.message] || 'Couldn\'t sign in. Try again.'; }
 
-  return {signIn:signIn, apply:apply, save:save, helix:helix, message:message};
+  return {signIn:signIn, active:active, apply:apply, select:select, signOut:signOut, useKey:useKey, helix:helix, message:message};
 })();
