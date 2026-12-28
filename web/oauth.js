@@ -25,13 +25,6 @@ var OrbisAuth = (function(){
     liveStreamingNotEnabled:'Live streaming isn\'t turned on for this channel. Turn it on at youtube.com/features, then sign in again.'
   };
 
-  function clone(o){
-    var c = {}, k;
-    if(o && typeof o === 'object'){
-      for(k in o){ if(Object.prototype.hasOwnProperty.call(o, k)) c[k] = o[k]; }
-    }
-    return c;
-  }
   function form(o){ return Object.keys(o).map(function(k){ return encodeURIComponent(k) + '=' + encodeURIComponent(o[k]); }).join('&'); }
   function postForm(url, o){
     return fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:form(o)})
@@ -132,11 +125,36 @@ var OrbisAuth = (function(){
       });
   }
 
-  // Saves the settings changed by edit() and, once stored, applies them to the caller's copy.
+  // Applies edit() to the settings stored on the console, which another page may have changed, and
+  // then brings the caller's copy up to date.
   function update(settings, edit){
-    var next = clone(settings);
-    edit(next);
-    return save(next).then(function(j){ edit(settings); return j; });
+    return fetch('/oc/settings', {cache:'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }).then(function(next){
+      if(!next || typeof next !== 'object') return fail('settings');
+      edit(next);
+      return save(next).then(function(j){
+        ['dest', 'twitch', 'youtube'].forEach(function(k){ if(next[k]) settings[k] = next[k]; else delete settings[k]; });
+        return j;
+      });
+    });
+  }
+
+  // Runs account changes one at a time, so the daemon and the settings end on the same service.
+  var last = Promise.resolve();
+  function queued(change){
+    return function(settings, arg){
+      var p = last.then(function(){ return change(settings, arg); });
+      last = p.catch(function(){});
+      return p;
+    };
+  }
+
+  // Streams to the previous account again when the settings that name the new one weren't stored.
+  function restore(settings, name){
+    return function(err){
+      var prev = settings.dest;
+      if(prev === name || !active(settings)) return Promise.reject(err);
+      return daemon('/rtmp/account?select=' + prev).catch(function(){}).then(function(){ return Promise.reject(err); });
+    };
   }
 
   // The signed-in account being streamed to, or null when the destination uses a pasted key.
@@ -156,7 +174,7 @@ var OrbisAuth = (function(){
         s.dest = account.dest;
         if(account.twitch) s.twitch = account.twitch;
         if(account.youtube) s.youtube = account.youtube;
-      });
+      }).catch(restore(settings, account.dest));
     });
   }
 
@@ -164,7 +182,7 @@ var OrbisAuth = (function(){
   function select(settings, name){
     return daemon('/rtmp/account?select=' + name).then(function(r){
       if(r !== 'ok') return fail('select');
-      return update(settings, function(s){ s.dest = name; });
+      return update(settings, function(s){ s.dest = name; }).catch(restore(settings, name));
     });
   }
 
@@ -212,5 +230,5 @@ var OrbisAuth = (function(){
 
   function message(err){ return MESSAGES[err && err.message] || 'Couldn\'t sign in. Try again.'; }
 
-  return {signIn:signIn, active:active, apply:apply, select:select, signOut:signOut, useKey:useKey, helix:helix, message:message};
+  return {signIn:signIn, active:active, apply:queued(apply), select:queued(select), signOut:queued(signOut), useKey:queued(useKey), helix:helix, message:message};
 })();

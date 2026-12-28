@@ -273,15 +273,21 @@ static int read_url_file(const char *path, char *out, size_t cap) {
   return ps4_rtmp_parse_url(out, &parsed) == 0 ? 0 : -1;
 }
 
+/* Call with bridge.lock held. Renamed into place, so a failed write keeps the previous address. */
 static int write_url_file(const char *path, const char *url) {
+  const char *tmp = ORBISCAST_DIR "/rtmp.cfg.tmp";
   mkdir(ORBISCAST_DIR, 0700);
-  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) {
     return -1;
   }
   size_t n = strlen(url);
   int ok = write(fd, url, n) == (ssize_t)n && write(fd, "\n", 1) == 1;
-  return close(fd) == 0 && ok ? 0 : -1;
+  if (close(fd) == 0 && ok && rename(tmp, path) == 0) {
+    return 0;
+  }
+  unlink(tmp);
+  return -1;
 }
 
 static void load_saved_config_locked(void) {
@@ -322,12 +328,13 @@ int ps4_rtmp_bridge_set_config(const char *url) {
     return -1;
   }
   pthread_mutex_lock(&bridge.lock);
-  snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", url);
-  bridge.config_loaded = 1;
+  int rc = write_url_file(ORBISCAST_CFG, url);
+  if (rc == 0) {
+    snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", url);
+    bridge.config_loaded = 1;
+  }
   pthread_mutex_unlock(&bridge.lock);
-
-  (void)write_url_file(ORBISCAST_CFG, url);
-  return 0;
+  return rc;
 }
 
 /* Each signed-in service keeps its own stream address, so switching needs no new sign-in. */
@@ -343,10 +350,14 @@ static const char *account_file(const char *service) {
 
 int ps4_rtmp_bridge_save_account(const char *service, const char *url) {
   const char *path = account_file(service);
-  if (!path || ps4_rtmp_bridge_set_config(url) != 0) {
+  ps4_rtmp_url_t parsed;
+  if (!path || !url || ps4_rtmp_parse_url(url, &parsed) != 0) {
     return -1;
   }
-  return write_url_file(path, url);
+  pthread_mutex_lock(&bridge.lock);
+  int rc = write_url_file(path, url);
+  pthread_mutex_unlock(&bridge.lock);
+  return rc == 0 ? ps4_rtmp_bridge_set_config(url) : -1;
 }
 
 int ps4_rtmp_bridge_select_account(const char *service) {
@@ -366,19 +377,19 @@ int ps4_rtmp_bridge_forget_account(const char *service) {
   return unlink(path) == 0 || access(path, F_OK) != 0 ? 0 : -1;
 }
 
-void ps4_rtmp_bridge_keep_account(const char *service) {
+int ps4_rtmp_bridge_keep_account(const char *service) {
   const char *path = account_file(service);
-  if (!path || access(path, F_OK) == 0) {
-    return;
+  if (!path) {
+    return -1;
   }
-  char url[PS4_RTMP_MAX_URL];
+  if (access(path, F_OK) == 0) {
+    return 0;
+  }
   pthread_mutex_lock(&bridge.lock);
   load_saved_config_locked();
-  snprintf(url, sizeof(url), "%s", bridge.saved_url);
+  int rc = bridge.saved_url[0] ? write_url_file(path, bridge.saved_url) : 0;
   pthread_mutex_unlock(&bridge.lock);
-  if (url[0]) {
-    (void)write_url_file(path, url);
-  }
+  return rc;
 }
 
 int ps4_rtmp_bridge_has_config(void) {

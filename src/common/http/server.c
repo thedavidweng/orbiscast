@@ -157,14 +157,15 @@ static int oc_write_settings(const char *data, size_t len) {
 }
 static int reply(int fd, const char *type, const void *data, size_t size);
 /* Before the active address changes, keep it for the account it belongs to. */
-static void oc_keep_current_account(void) {
+static int oc_keep_current_account(void) {
   char settings[2049];
   FILE *f = fopen("/data/orbiscast/settings.json", "rb");
-  if (!f) return;
+  if (!f) return 0;
   settings[fread(settings, 1, sizeof(settings) - 1, f)] = '\0';
   fclose(f);
-  if (strstr(settings, "\"dest\":\"Twitch\"") && strstr(settings, "\"twitch\":{")) ps4_rtmp_bridge_keep_account("Twitch");
-  if (strstr(settings, "\"dest\":\"YouTube\"") && strstr(settings, "\"youtube\":{")) ps4_rtmp_bridge_keep_account("YouTube");
+  if (strstr(settings, "\"dest\":\"Twitch\"") && strstr(settings, "\"twitch\":{")) return ps4_rtmp_bridge_keep_account("Twitch");
+  if (strstr(settings, "\"dest\":\"YouTube\"") && strstr(settings, "\"youtube\":{")) return ps4_rtmp_bridge_keep_account("YouTube");
+  return 0;
 }
 static void oc_reply_web(int fd, const char *disk_path, const char *ctype,
                          const char *fallback, size_t fallback_len) {
@@ -1090,8 +1091,7 @@ static void *client_thread(void *arg) {
         valid_req = 1;
       }
     }
-    if (valid_req) oc_keep_current_account();
-    int rc = valid_req ? ps4_rtmp_bridge_set_config(decoded) : -1;
+    int rc = valid_req && oc_keep_current_account() == 0 ? ps4_rtmp_bridge_set_config(decoded) : -1;
     if (rc == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
     else reply(fd, "application/json", "{\"ok\":false}", 12);
   } else if (!strcmp(method, "POST") && !strncmp(path, "/rtmp/account?", 14)) {
@@ -1102,12 +1102,10 @@ static void *client_thread(void *arg) {
       size_t raw_len = 0;
       if (oc_read_post_body(fd, request, used, raw, sizeof(raw), &raw_len) == 0 &&
           oc_parse_url_payload(raw, raw_len, decoded, sizeof(decoded)) == 0 && decoded[0]) {
-        oc_keep_current_account();
-        rc = ps4_rtmp_bridge_save_account(query + 5, decoded);
+        if (oc_keep_current_account() == 0) rc = ps4_rtmp_bridge_save_account(query + 5, decoded);
       }
     } else if (!strncmp(query, "select=", 7)) {
-      oc_keep_current_account();
-      rc = ps4_rtmp_bridge_select_account(query + 7);
+      if (oc_keep_current_account() == 0) rc = ps4_rtmp_bridge_select_account(query + 7);
     } else if (!strncmp(query, "forget=", 7)) {
       rc = ps4_rtmp_bridge_forget_account(query + 7);
     }
