@@ -1021,7 +1021,7 @@ static void *client_thread(void *arg) {
   else if (!strcmp(method, "GET") && !strcmp(path, "/config.json")) configuration(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/status.json")) status(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/rtmp/status")) {
-    char j[512];
+    char j[640];
     size_t jn = ps4_rtmp_bridge_status_json(j, sizeof(j));
     reply(fd, "application/json", j, jn);
   } else if (!strcmp(method, "GET") && (!strcmp(path, "/overlay") || !strncmp(path, "/overlay?", 9))) {
@@ -1113,6 +1113,11 @@ static void *client_thread(void *arg) {
     }
     if (rc == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
     else reply(fd, "application/json", "{\"ok\":false}", 12);
+#ifdef PBS_PS4
+  } else if (!strcmp(method, "POST") && (!strcmp(path, "/mic?on=1") || !strcmp(path, "/mic?on=0"))) {
+    if (ps4_rtmp_bridge_set_mic(path[8] == '1') == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
+    else reply(fd, "application/json", "{\"ok\":false}", 12);
+#endif
   } else if (!strcmp(method, "POST") && (!strcmp(path, "/rtmp/start") || !strncmp(path, "/rtmp/start?url=", 16))) {
     char decoded[1024] = {0};
     int body_err = 0;

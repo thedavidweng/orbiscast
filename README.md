@@ -30,6 +30,7 @@ PS5 support is experimental.
 
 - Hardware H.264 video capture (`libSceAvcap` 360p/540p/720p on base/Slim PS4, plus 1080p on PS4 Pro via `sceKernelHasNeoMode`, at 60 fps; `Avcap2` 720p/1080p on PS5) with selectable bitrate presets (1.0–10.0 Mbps, defaulting to 4.5 Mbps on PS4 and 6.0 Mbps on PS5) persisted in `/data/orbiscast/capture.cfg`.
 - 48 kHz stereo game audio from a GoldHEN plugin that hooks `sceAudioOutOutput`, encoded to 128 kbps AAC-LC on the console (`vo-aacenc`).
+- Headset microphone mixed into the broadcast on PS4, off until you turn it on.
 - FLV over RTMP/RTMPS (TLS 1.2 via BearSSL) on its own thread with a 128-slot / 4 MiB A/V ring buffer, `onMetaData` bitrate reporting, and exponential-backoff reconnect.
 - Stream keys and the Twitch sign-in are stored on the console with mode `0600`. YouTube sign-in only reads the stream key and keeps no token.
 - Native PS4 notifications for ready, startup errors, live, reconnecting, ended and Remote Play standby.

@@ -23,6 +23,9 @@
 #define ORBISCAST_CFG ORBISCAST_DIR "/rtmp.cfg"
 #define ORBISCAST_STATE ORBISCAST_DIR "/streaming"
 #define ORBISCAST_PLUGIN_STATE "/data/GoldHEN/orbiscast_streaming"
+#ifndef ORBISCAST_PLUGIN_MIC
+#define ORBISCAST_PLUGIN_MIC "/data/GoldHEN/orbiscast_mic"
+#endif
 
 #ifdef ORBISCAST_PS4_NOTIFY
 typedef struct {
@@ -307,6 +310,11 @@ static void write_marker_file(const char *path, int on, mode_t mode) {
   } else {
     unlink(path);
   }
+}
+
+int ps4_rtmp_bridge_set_mic(int on) {
+  write_marker_file(ORBISCAST_PLUGIN_MIC, on, 0644);
+  return (access(ORBISCAST_PLUGIN_MIC, F_OK) == 0) == (on != 0) ? 0 : -1;
 }
 
 static void write_state_marker(int on) {
@@ -911,13 +919,20 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
       live_service = infer_live_service(parsed.host);
     }
   }
+  /* Only the PS4 plugin can add the microphone; without this field the switch stays hidden. */
+#ifdef PBS_PS4
+  const char *mic = access(ORBISCAST_PLUGIN_MIC, F_OK) == 0 ? "\"mic\":true," : "\"mic\":false,";
+#else
+  const char *mic = "";
+#endif
   int n = snprintf(out,
                    cap,
-                   "{\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
+                   "{%s\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
                    "\"version\":\"%s\",\"lan_ip\":\"%s\",\"live_host\":\"%s\",\"live_service\":\"%s\","
                    "\"uptime_s\":%llu,\"kbps\":%llu,\"target_kbps\":%d,\"reconnects\":%u,"
                    "\"frames_sent\":%llu,\"audio_sent\":%llu,"
                    "\"frames_dropped\":%llu,\"bytes_sent\":%llu,\"last_error\":%d}",
+                   mic,
                    bridge.active ? "true" : "false",
                    bridge.connected ? "true" : "false",
                    bridge.saved_url[0] != '\0' ? "true" : "false",

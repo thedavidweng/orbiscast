@@ -446,6 +446,17 @@ static void test_tap_ports(void)
     assert(tap_find(&m, 1) == slot);
 }
 
+static void test_tap_mic_upsample(void)
+{
+    const int16_t first[2] = {3000, 6000}, second[1] = {-6000};
+    int16_t out[6], prev = 0;
+    tap_upsample3(first, 2, out, &prev);
+    assert(out[0] == 1000 && out[1] == 2000 && out[2] == 3000);
+    assert(out[3] == 4000 && out[5] == 6000 && prev == 6000);
+    tap_upsample3(second, 1, out, &prev); /* continues from the last buffer */
+    assert(out[0] == 2000 && out[1] == -2000 && out[2] == -6000);
+}
+
 static void test_tap_mix_sums_ports(void)
 {
     static tap_mixer_t m;
@@ -578,6 +589,7 @@ static void test_hook_jump(void)
 int main(void)
 {
     test_tap_ports();
+    test_tap_mic_upsample();
     test_tap_mix_sums_ports();
     test_tap_mix_keeps_rate();
     test_tap_mix_stalled_port();

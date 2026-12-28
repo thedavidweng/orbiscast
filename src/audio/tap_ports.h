@@ -164,6 +164,19 @@ static inline void tap_push(tap_source_t *s, const void *ptr) {
   atomic_flag_clear(&s->busy);
 }
 
+/* Triples 16 kHz mono to 48 kHz. prev carries the last sample between buffers. */
+static inline void tap_upsample3(const int16_t *in, uint32_t frames, int16_t *out, int16_t *prev) {
+  int32_t p = *prev;
+  for (uint32_t i = 0; i < frames; i++) {
+    int32_t s = in[i];
+    out[i * 3u] = (int16_t)(p + (s - p) / 3);
+    out[i * 3u + 1u] = (int16_t)(p + (s - p) * 2 / 3);
+    out[i * 3u + 2u] = (int16_t)s;
+    p = s;
+  }
+  *prev = (int16_t)p;
+}
+
 /* Sums the ports into at most TAP_MIX_FRAMES stereo frames. Returns 0 while a
  * port that has been delivering still owes its next buffer. */
 static inline uint32_t tap_mix(tap_mixer_t *m, int16_t *out) {

@@ -15,7 +15,7 @@ bash scripts/check-format.sh
 run = """
 mkdir -p build
 bash scripts/build-bearssl.sh build/libbearssl.a
-cc -std=c11 -Wall -Wextra -Werror -pedantic -Ithird_party/bearssl/inc -Ithird_party/bearssl -DORBISCAST_DIR='"build/data"' src/*.c src/rtmp/*.c src/audio/*.c tests/test_rtmp.c tests/test_stream_target.c build/libbearssl.a -lpthread -o build/orbiscast-tests
+cc -std=c11 -Wall -Wextra -Werror -pedantic -Ithird_party/bearssl/inc -Ithird_party/bearssl -DPBS_PS4 -DORBISCAST_DIR='"build/data"' -DORBISCAST_PLUGIN_MIC='"build/data/orbiscast_mic"' src/*.c src/rtmp/*.c src/audio/*.c tests/test_rtmp.c tests/test_stream_target.c build/libbearssl.a -lpthread -o build/orbiscast-tests
 ./build/orbiscast-tests
 cc -std=gnu11 -Wall -Wextra -Werror -Itests/ps5_fake -Isrc src/avcap2_record.c ps5/capture.c tests/test_ps5_capture.c -o build/ps5-capture-tests
 ./build/ps5-capture-tests

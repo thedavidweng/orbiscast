@@ -687,6 +687,7 @@ static void poll_daemon(uint16_t port, oc_state_t *st) {
     st->connected = json_get_bool(buf, "connected", 0);
     st->configured = json_get_bool(buf, "configured", 0);
     st->standby = json_get_bool(buf, "standby", 0);
+    st->mic = json_get_bool(buf, "mic", -1);
     st->uptime_s = json_get_u64(buf, "uptime_s", 0);
     st->kbps = json_get_u64(buf, "kbps", 0);
     st->frames_sent = json_get_u64(buf, "frames_sent", 0);
@@ -1371,6 +1372,19 @@ int main(void) {
                 snprintf(toast, sizeof(toast), "%s", st.active ? "Broadcast ended." : "Starting broadcast\xe2\x80\xa6");
               } else {
                 snprintf(toast, sizeof(toast), "Couldn't start the broadcast. Check your network and stream key.");
+              }
+              toast_until = now + 4500;
+              poller.wake_now = 1;
+            } else if (cur->action_id == ACT_TOGGLE_MIC) {
+              int on = !st.mic;
+              if (http_request((uint16_t)daemon_port, "POST", on ? "/mic?on=1" : "/mic?on=0", resp, sizeof(resp)) == 0 &&
+                  strstr(resp, "\"ok\":true")) {
+                snprintf(toast, sizeof(toast), on ? "Microphone on." : "Microphone off.");
+                pthread_mutex_lock(&poller.mu);
+                poller.state.mic = on;
+                pthread_mutex_unlock(&poller.mu);
+              } else {
+                snprintf(toast, sizeof(toast), "Couldn't change the microphone. Try again.");
               }
               toast_until = now + 4500;
               poller.wake_now = 1;

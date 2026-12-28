@@ -17,6 +17,10 @@ The stream key and the Twitch sign-in are stored only on your console, in a file
 
 By signing in with YouTube you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 
+## Microphone
+
+The microphone is off until you turn it on in OrbisCast. While it is on and you are live on a PS4, OrbisCast adds the sound of your headset or camera microphone to the broadcast. It does not listen when you are not live, and does not save the sound on the console.
+
 ## Removing access
 
 Switching between Twitch and YouTube keeps both sign-ins. **Sign out** removes an account from the console. Everything OrbisCast stores is in the `/data/orbiscast` folder on the console; delete that folder, for example over FTP, to remove it all. You can also revoke access at any time: for Google at [Google security settings](https://security.google.com/settings/security/permissions), and for Twitch under Settings › Connections.

@@ -509,8 +509,19 @@ static void test_rtmp_bridge_accounts(void) {
   assert(ps4_rtmp_bridge_save_account("Twitch", "not a url") != 0);
 }
 
+static void test_rtmp_bridge_mic(void) {
+  char status_buf[640];
+  assert(ps4_rtmp_bridge_set_mic(0) == 0);
+  assert(ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf)) > 0);
+  assert(strstr(status_buf, "\"mic\":false") != NULL);
+  assert(ps4_rtmp_bridge_set_mic(1) == 0);
+  assert(ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf)) > 0);
+  assert(strstr(status_buf, "\"mic\":true") != NULL);
+  assert(ps4_rtmp_bridge_set_mic(0) == 0);
+}
+
 static void test_rtmp_bridge_standby_and_av(void) {
-  char status_buf[512];
+  char status_buf[640];
   ps4_rtmp_bridge_set_standby(1);
   assert(ps4_rtmp_bridge_is_standby() == 1);
   assert(ps4_rtmp_bridge_status_json(status_buf, sizeof(status_buf)) > 0);
@@ -730,6 +741,7 @@ int run_rtmp_tests(void) {
   test_rtmp_loopback();
   test_rtmps_loopback();
   test_rtmp_bridge_accounts();
+  test_rtmp_bridge_mic();
   test_rtmp_bridge_standby_and_av();
   test_rtmp_bridge_ring_backpressure();
   test_startup_notifications();

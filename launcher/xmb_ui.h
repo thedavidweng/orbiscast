@@ -24,6 +24,7 @@ typedef struct {
   char twitch_login[64];
   char twitch_id[64];
   char youtube_name[96];
+  int mic; /* -1: this daemon has no microphone switch */
   int recording;
   uint64_t rec_seconds;
   int height;
@@ -62,6 +63,7 @@ enum {
   ACT_KEY_FACEBOOK = 11,
   ACT_KEY_RESTREAM = 12,
   ACT_SIGNOUT_YOUTUBE = 15,
+  ACT_TOGGLE_MIC = 16,
   ACT_STAR = 14, /* focusing the row swaps the QR card to the repository */
 };
 
@@ -189,6 +191,15 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].disabled = locked || busy_q;
     rows[n].action_id = ACT_SWITCH_BITRATE;
     n++;
+
+    if (st->mic >= 0) {
+      snprintf(rows[n].title, sizeof(rows[n].title), "Microphone");
+      snprintf(rows[n].sub, sizeof(rows[n].sub), "Adds your headset microphone to the broadcast");
+      snprintf(rows[n].val, sizeof(rows[n].val), "%s", st->mic ? "On" : "Off");
+      rows[n].disabled = 0;
+      rows[n].action_id = ACT_TOGGLE_MIC;
+      n++;
+    }
 
     snprintf(rows[n].title, sizeof(rows[n].title), "Health");
     if (st->connected) {
