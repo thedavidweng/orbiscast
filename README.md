@@ -140,7 +140,13 @@ mise run gate
 
 ### Release Artifacts (`.elf`, `.prx`, `.pkg`)
 
-Requires a Linux/Docker builder with:
+`scripts/build-release.sh` builds over SSH on a Docker host, in an image that `scripts/builder/Dockerfile` defines. Build the image on that host once, from `scripts/builder`:
+
+```sh
+docker build --platform linux/amd64 -t ps4-stream-builder:latest .
+```
+
+Set `PS4_DOCKER_HOST` if the host's SSH name is not `docker`. The image contains:
 - [`ps4-payload-dev/sdk`](https://github.com/ps4-payload-dev/sdk) (`PS4_PAYLOAD_SDK`, built from `master` commit `ec40489` or newer for PS4 13.52–14.04 offsets; release `v0.9` stops at 13.50)
 - [`OpenOrbis-PS4-Toolchain`](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) (`OO_PS4_TOOLCHAIN`)
 - [`GoldHEN_Plugins_SDK`](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (`GOLDHEN_SDK`)
