@@ -512,6 +512,9 @@ static void test_tap_mix_sums_ports(void)
     tap_fill(a, 256, 1000);
     tap_push(&m.src[0], a);
     assert(tap_mix(&m, out) == 256 && out[0] == 1000);
+    assert(m.peak[0] == 1000 && m.peak[1] == 1000 && m.peak[2] == 0);
+    memset(m.peak, 0, sizeof(m.peak));
+    m.mic = 1; /* the same port as a microphone is metered apart from the game */
 
     tap_fill(b, 512, 30000);
     tap_push(&m.src[1], b);
@@ -523,6 +526,7 @@ static void test_tap_mix_sums_ports(void)
     tap_push(&m.src[0], a);
     assert(tap_mix(&m, out) == 256 && out[0] == 32767);
     assert(tap_mix(&m, out) == 0);
+    assert(m.peak[0] == 30000 && m.peak[2] == 5000);
 }
 
 /* Two ports at different grains must produce one stream at the real-time rate,

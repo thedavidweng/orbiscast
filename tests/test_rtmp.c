@@ -509,6 +509,23 @@ static void test_rtmp_bridge_accounts(void) {
   assert(ps4_rtmp_bridge_save_account("Twitch", "not a url") != 0);
 }
 
+static void test_audio_levels(void) {
+  const uint16_t port = 27521;
+  uint16_t out[3];
+  assert(orbiscast_audio_udp_start(port) == 0);
+  assert(!orbiscast_audio_levels(out)); /* nothing sent yet */
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(port + 1)};
+  assert(inet_pton(AF_INET, "127.0.0.1", &to.sin_addr) == 1);
+  const uint16_t loud[3] = {30000, 20000, 0}, quiet[3] = {100, 200, 5000};
+  assert(sendto(fd, loud, sizeof(loud), 0, (struct sockaddr *)&to, sizeof(to)) == (ssize_t)sizeof(loud));
+  assert(sendto(fd, quiet, sizeof(quiet), 0, (struct sockaddr *)&to, sizeof(to)) == (ssize_t)sizeof(quiet));
+  for (int i = 0; i < 100 && !(orbiscast_audio_levels(out) && out[2] == 5000); i++) usleep(10000);
+  assert(out[0] == 30000 && out[1] == 20000 && out[2] == 5000); /* the larger of the last two */
+  close(fd);
+  orbiscast_audio_udp_stop();
+}
+
 static void test_rtmp_bridge_mic(void) {
   char status_buf[640];
   assert(ps4_rtmp_bridge_set_mic(0) == 0);
@@ -743,6 +760,7 @@ int run_rtmp_tests(void) {
   test_rtmps_loopback();
   test_rtmp_bridge_accounts();
   test_rtmp_bridge_mic();
+  test_audio_levels();
   test_rtmp_bridge_standby_and_av();
   test_rtmp_bridge_ring_backpressure();
   test_startup_notifications();

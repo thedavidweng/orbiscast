@@ -42,6 +42,14 @@ body>main{display:none!important}
 #oc .stat b{display:block;margin-top:2px;font-size:22px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #oc .stat span{font-size:12px;color:var(--oc-muted)}
 #oc .stat.warn b{color:var(--oc-warn)}
+#oc .meter{display:grid;grid-template-columns:84px 1fr 44px;align-items:center;gap:4px 10px;font-size:13px;color:var(--oc-soft)}
+#oc .meter output{text-align:right;font-variant-numeric:tabular-nums;color:var(--oc-muted)}
+#oc .bars{display:flex;flex-direction:column;gap:3px}
+/* Same zones as OBS: green to -20 dB, yellow to -9 dB, red above. */
+#oc .bar{position:relative;height:6px;border-radius:3px;overflow:hidden;background:linear-gradient(90deg,#4CB782 66.7%,#E2B33C 66.7% 85%,#EB5757 85%)}
+#oc .bar i{position:absolute;top:0;right:0;bottom:0;left:0;background:var(--oc-raised)}
+#oc .bar b{position:absolute;top:0;bottom:0;width:2px;background:var(--oc-text)}
+#oc .ticks{grid-column:2;display:flex;justify-content:space-between;font-size:11px;color:var(--oc-faint)}
 #oc .preview{position:relative}
 #oc .video-shell{max-width:none;margin:0;border-radius:16px;border:1px solid var(--oc-line);box-shadow:none;background:#000}
 #oc live-video-skin{--media-accent-color:#F7F8F8}
@@ -119,6 +127,12 @@ body>main{display:none!important}
         <div class="stat"><span>Upload</span><b id="oc-kbps">—</b></div>
         <div class="stat"><span>Dropped frames</span><b id="oc-dropped">—</b></div>
         <div class="stat" id="oc-audio-stat"><span>Game audio</span><b id="oc-audio">—</b></div>
+      </div>
+      <div class="card stack" id="oc-levels" hidden>
+        <h3>Audio levels</h3>
+        <div class="meter"><span>Game</span><div class="bars"><div class="bar"><i></i><b></b></div><div class="bar"><i></i><b></b></div></div><output></output></div>
+        <div class="meter" id="oc-mic-meter"><span>Microphone</span><div class="bars"><div class="bar"><i></i><b></b></div></div><output></output></div>
+        <div class="meter" aria-hidden="true"><div class="ticks"><span>-60</span><span>-50</span><span>-40</span><span>-30</span><span>-20</span><span>-10</span><span>0 dB</span></div></div>
       </div>
       <div class="card row" id="oc-mic-card" hidden>
         <div style="flex:1;min-width:0"><h3>Microphone</h3><div class="small muted">Adds your headset microphone to the broadcast</div></div>
@@ -360,6 +374,8 @@ body>main{display:none!important}
     $('oc-audio').textContent = !s.connected ? '—' : s.audio_sent ? 'Detected' : noAudio ? 'Not detected' : '—';
     $('oc-audio-stat').classList.toggle('warn', noAudio);
     $('oc-mic-card').hidden = s.mic === undefined;
+    $('oc-mic-meter').hidden = !s.mic;
+    pollLevels();
     if(document.activeElement !== $('oc-mic')) $('oc-mic').value = String(s.mic || 0);
     const showSetup = editing || !s.configured;
     $('oc-setup').hidden = !showSetup;
@@ -384,6 +400,43 @@ body>main{display:none!important}
     if(help){ $('oc-key-help').href = help.href; $('oc-key-help').textContent = help.text; }
     renderQuality();
   }
+
+  /* The console sends raw peaks; scale, fall-back and peak hold happen here. */
+  const meters = [...document.querySelectorAll('#oc-levels .bar')].map(el => ({cover:el.children[0], mark:el.children[1], db:-60, hold:-60, held:0}));
+  const outs = document.querySelectorAll('#oc-levels output');
+  let peaks = null, polling = false, drawn = 0;
+  async function pollLevels(){
+    if(polling) return;
+    polling = true;
+    while(status.connected && !document.hidden){
+      try{
+        const r = await fetch('/audio/levels', {cache:'no-store'});
+        peaks = (await r.json()).peaks;
+      }catch(e){ peaks = null; if(e instanceof SyntaxError) break; } /* an older daemon has no levels */
+      $('oc-levels').hidden = !peaks;
+      if(peaks && !drawn){ drawn = performance.now(); requestAnimationFrame(drawLevels); }
+      await new Promise(done => setTimeout(done, peaks ? 100 : 2000));
+    }
+    peaks = null; polling = false;
+    $('oc-levels').hidden = true;
+  }
+  function drawLevels(now){
+    if(!peaks){ drawn = 0; return; }
+    const fall = Math.max(0, now - drawn) * 0.0118; /* 20 dB in 1.7 s, as in OBS */
+    drawn = now;
+    meters.forEach((m, i) => {
+      const db = Math.max(-60, 20 * Math.log10((peaks[i] || 1) / 32767));
+      m.db = Math.max(db, m.db - fall);
+      if(db >= m.hold || now - m.held > 2000){ m.hold = m.db; m.held = now; }
+      m.cover.style.left = (m.db + 60) / 0.6 + '%';
+      m.mark.style.left = 'calc(' + (m.hold + 60) / 0.6 + '% - 2px)';
+    });
+    const text = db => db <= -60 ? '-∞' : db.toFixed(0) + ' dB';
+    outs[0].textContent = text(Math.max(meters[0].hold, meters[1].hold));
+    outs[1].textContent = text(meters[2].hold);
+    requestAnimationFrame(drawLevels);
+  }
+  document.addEventListener('visibilitychange', () => { pollLevels(); });
 
   async function refresh(){
     try{

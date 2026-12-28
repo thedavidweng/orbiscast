@@ -5,11 +5,13 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef ORBISCAST_HAS_VO_AACENC
@@ -22,6 +24,7 @@
 
 static struct {
   int fd;
+  int levels_fd;
   int running;
   pthread_t thread;
   pthread_mutex_t enc_lock;
@@ -35,6 +38,7 @@ static struct {
 #endif
 } audio_srv = {
     .fd = -1,
+    .levels_fd = -1,
     .enc_lock = PTHREAD_MUTEX_INITIALIZER,
 };
 
@@ -135,10 +139,46 @@ void orbiscast_audio_feed_f32le(const void *pcm_f32, size_t len) {
   }
 }
 
+static struct {
+  pthread_mutex_t lock;
+  uint16_t last[2][3]; /* two packets, so that a reader at 10 Hz misses no peak */
+  uint64_t at_ms;
+} levels = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+static uint64_t levels_now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static void read_levels(int fd) {
+  uint16_t pkt[4];
+  if (recv(fd, pkt, sizeof(pkt), 0) != (ssize_t)sizeof(levels.last[0])) return;
+  pthread_mutex_lock(&levels.lock);
+  memcpy(levels.last[0], levels.last[1], sizeof(levels.last[0]));
+  memcpy(levels.last[1], pkt, sizeof(levels.last[1]));
+  levels.at_ms = levels_now_ms();
+  pthread_mutex_unlock(&levels.lock);
+}
+
+int orbiscast_audio_levels(uint16_t out[3]) {
+  pthread_mutex_lock(&levels.lock);
+  int fresh = levels.at_ms != 0 && levels_now_ms() - levels.at_ms < 1000u;
+  for (int i = 0; i < 3; i++) {
+    out[i] = levels.last[0][i] > levels.last[1][i] ? levels.last[0][i] : levels.last[1][i];
+  }
+  pthread_mutex_unlock(&levels.lock);
+  return fresh;
+}
+
 static void *audio_udp_loop(void *arg) {
   (void)arg;
   uint8_t pkt[4096];
   while (audio_srv.running) {
+    struct pollfd p[2] = {{.fd = audio_srv.fd, .events = POLLIN}, {.fd = audio_srv.levels_fd, .events = POLLIN}};
+    if (poll(p, 2, 250) <= 0) continue;
+    if (p[1].revents & POLLIN) read_levels(audio_srv.levels_fd);
+    if (!(p[0].revents & POLLIN)) continue;
     ssize_t n = recv(audio_srv.fd, pkt, sizeof(pkt), 0);
     if (n <= 0) {
       continue;
@@ -170,12 +210,22 @@ int orbiscast_audio_udp_start(uint16_t port) {
     close(fd);
     return -1;
   }
+  /* The meters are optional: without this socket, sound still works. */
+  int levels_fd = socket(AF_INET, SOCK_DGRAM, 0);
+  addr.sin_port = htons((uint16_t)(port + 1));
+  if (levels_fd >= 0 && bind(levels_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    close(levels_fd);
+    levels_fd = -1;
+  }
   audio_srv.fd = fd;
+  audio_srv.levels_fd = levels_fd;
   audio_srv.running = 1;
   if (pthread_create(&audio_srv.thread, NULL, audio_udp_loop, NULL) != 0) {
     audio_srv.running = 0;
     close(fd);
     audio_srv.fd = -1;
+    if (levels_fd >= 0) close(levels_fd);
+    audio_srv.levels_fd = -1;
     return -1;
   }
   return 0;
@@ -188,6 +238,10 @@ void orbiscast_audio_udp_stop(void) {
     if (audio_srv.fd >= 0) {
       close(audio_srv.fd);
       audio_srv.fd = -1;
+    }
+    if (audio_srv.levels_fd >= 0) {
+      close(audio_srv.levels_fd);
+      audio_srv.levels_fd = -1;
     }
   }
   pthread_mutex_lock(&audio_srv.enc_lock);

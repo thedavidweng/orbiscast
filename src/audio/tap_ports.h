@@ -39,7 +39,15 @@ typedef struct {
 
 typedef struct {
   tap_source_t src[TAP_SOURCES];
+  int32_t mic; /* handle of the microphone, metered apart from the game */
+  uint16_t peak[3]; /* game left, game right, microphone; the reader clears them */
 } tap_mixer_t;
+
+static inline void tap_peak(uint16_t *peak, int32_t v) {
+  if (v < 0) v = -v;
+  if (v > 32767) v = 32767;
+  if (v > *peak) *peak = (uint16_t)v;
+}
 
 static inline int tap_type_supported(int32_t type) {
   return type == TAP_PORT_TYPE_MAIN || type == TAP_PORT_TYPE_BGM || type == TAP_PORT_TYPE_AUDIO3D;
@@ -255,16 +263,23 @@ static inline uint32_t tap_mix(tap_mixer_t *m, int16_t *out) {
   if (!most || (owed && most < TAP_STALL_FRAMES)) return 0;
 
   for (uint32_t k = 0; k < frames; k++) {
-    int32_t l = 0, r = 0;
+    int32_t l = 0, r = 0, mic = 0;
     for (int i = 0; i < TAP_SOURCES; i++) {
       if (!avail[i]) continue;
       tap_source_t *s = &m->src[i];
       uint32_t at = (atomic_load_explicit(&s->tail, memory_order_relaxed) + k) % TAP_FIFO_FRAMES;
+      if (m->mic && s->handle == m->mic) {
+        mic += s->pcm[at * 2u]; /* mono: both channels are the same */
+        continue;
+      }
       l += s->pcm[at * 2u];
       r += s->pcm[at * 2u + 1u];
     }
-    out[k * 2u] = tap_clamp_s16(l);
-    out[k * 2u + 1u] = tap_clamp_s16(r);
+    tap_peak(&m->peak[0], l);
+    tap_peak(&m->peak[1], r);
+    tap_peak(&m->peak[2], mic);
+    out[k * 2u] = tap_clamp_s16(l + mic);
+    out[k * 2u + 1u] = tap_clamp_s16(r + mic);
   }
   for (int i = 0; i < TAP_SOURCES; i++) {
     tap_source_t *s = &m->src[i];

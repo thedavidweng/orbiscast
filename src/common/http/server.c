@@ -1024,6 +1024,12 @@ static void *client_thread(void *arg) {
     char j[640];
     size_t jn = ps4_rtmp_bridge_status_json(j, sizeof(j));
     reply(fd, "application/json", j, jn);
+  } else if (!strcmp(method, "GET") && !strcmp(path, "/audio/levels")) {
+    char j[64];
+    uint16_t v[3];
+    int jn = orbiscast_audio_levels(v) ? snprintf(j, sizeof(j), "{\"peaks\":[%u,%u,%u]}", v[0], v[1], v[2])
+                                       : snprintf(j, sizeof(j), "{\"peaks\":null}");
+    reply(fd, "application/json", j, (size_t)jn);
   } else if (!strcmp(method, "GET") && (!strcmp(path, "/overlay") || !strncmp(path, "/overlay?", 9))) {
     int afd = open("/data/GoldHEN/orbiscast_overlay_alive", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (afd >= 0) {

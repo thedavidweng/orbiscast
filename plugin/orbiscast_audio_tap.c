@@ -627,6 +627,10 @@ static void *udp_worker(void *arg) {
   int logged_no_pcm = 0;
   int32_t logged_unseen = 0;
   static int16_t mix[TAP_MIX_FRAMES * 2u];
+  struct sockaddr_in_orbis levels_dst = dst;
+  levels_dst.sin_port = __builtin_bswap16((uint16_t)(ORBISCAST_UDP_PORT + 1));
+  uint32_t metered = 0;
+  g_mixer.mic = MIC_HANDLE;
   while (g_running) {
     int act = __atomic_exchange_n(&g_action, ACTION_NONE, __ATOMIC_ACQ_REL);
     if (act == ACTION_OVERLAY) {
@@ -681,6 +685,12 @@ static void *udp_worker(void *arg) {
         if (!g_logged_audio_tap && sr == len) {
           g_logged_audio_tap = 1;
           oc_plugin_log("audio: first UDP PCM packet sent len=%d rc=%d\n", len, sr);
+        }
+        metered += frames;
+        if (metered >= 2400u) { /* levels for Web Studio, 20 times a second */
+          (void)p_net_sendto(sock, g_mixer.peak, sizeof(g_mixer.peak), 0, &levels_dst, sizeof(levels_dst));
+          memset(g_mixer.peak, 0, sizeof(g_mixer.peak));
+          metered = 0;
         }
       }
       sent_any = 1;
