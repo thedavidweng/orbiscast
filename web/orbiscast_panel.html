@@ -494,8 +494,8 @@ body>main{display:none!important}
         editing = false; leaveTwitch();
         toast('Destination set to ' + service + '.');
         refresh(); syncTwitch();
-      }catch(e){ toast(OrbisAuth.message(e)); }
-      return;
+        return;
+      }catch(e){ if(e.message !== 'select'){ toast(OrbisAuth.message(e)); return; } }
     }
     const flow = signing = OrbisAuth.signIn(service, (code, url) => {
       $('oc-usercode').textContent = code;

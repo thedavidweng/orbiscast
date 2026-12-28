@@ -22,7 +22,6 @@ var OrbisAuth = (function(){
     account:'Couldn\'t read your account details. Try again.',
     rtmp:'The console rejected that stream address. Try again.',
     settings:'Couldn\'t save settings on the console. Try again.',
-    select:'The saved stream key is missing. Sign out, then sign in again.',
     liveStreamingNotEnabled:'Live streaming isn\'t turned on for this channel. Turn it on at youtube.com/features, then sign in again.'
   };
 
@@ -122,9 +121,15 @@ var OrbisAuth = (function(){
       .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ if(!r.ok || !j || !j.ok) return fail('settings'); return j; }); });
   }
 
+  // Resolves to 'ok', 'failed', or 'old' when the daemon predates the request. After an update the
+  // previous daemon keeps running until the console restarts, while these pages are already new.
   function daemon(path, body){
     return fetch(path, {method:'POST', headers:{'Content-Type':'text/plain'}, body:body || ''})
-      .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return !!(r.ok && j && j.ok); }); });
+      .then(function(r){ return r.text(); })
+      .then(function(t){
+        if(t === 'Unavailable route') return 'old';
+        try { return JSON.parse(t).ok ? 'ok' : 'failed'; } catch(e) { return 'failed'; }
+      });
   }
 
   // Saves the settings changed by edit() and, once stored, applies them to the caller's copy.
@@ -143,8 +148,10 @@ var OrbisAuth = (function(){
   // Saves a signed-in account's stream address and settings on the console, and streams to it.
   // The other service stays signed in.
   function apply(settings, account){
-    return daemon('/rtmp/account?save=' + account.dest, account.url).then(function(ok){
-      if(!ok) return fail('rtmp');
+    return daemon('/rtmp/account?save=' + account.dest, account.url).then(function(r){
+      return r === 'old' ? daemon('/rtmp/config', account.url) : r;
+    }).then(function(r){
+      if(r !== 'ok') return fail('rtmp');
       return update(settings, function(s){
         s.dest = account.dest;
         if(account.twitch) s.twitch = account.twitch;
@@ -155,15 +162,15 @@ var OrbisAuth = (function(){
 
   // Streams to an account that is already signed in.
   function select(settings, name){
-    return daemon('/rtmp/account?select=' + name).then(function(ok){
-      if(!ok) return fail('select');
+    return daemon('/rtmp/account?select=' + name).then(function(r){
+      if(r !== 'ok') return fail('select');
       return update(settings, function(s){ s.dest = name; });
     });
   }
 
   function signOut(settings, name){
-    return daemon('/rtmp/account?forget=' + name).then(function(ok){
-      if(!ok) return fail('settings');
+    return daemon('/rtmp/account?forget=' + name).then(function(r){
+      if(r === 'failed') return fail('settings');
       return update(settings, function(s){ delete s[name.toLowerCase()]; });
     });
   }

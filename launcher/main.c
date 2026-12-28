@@ -601,11 +601,21 @@ static int accounts_store(uint16_t port, const oc_accounts_t *a) {
              : -1;
 }
 
-/* op is save, select or forget; url is only used by save. */
+/* op is save, select or forget; url is only used by save. Returns 1 when the daemon predates the
+ * request: after an update the previous daemon runs until the console restarts. */
 static int account_request(uint16_t port, const char *op, const char *service, const char *url) {
   char path[64], resp[512];
   snprintf(path, sizeof(path), "/rtmp/account?%s=%s", op, service);
-  return http_post_body(port, path, "text/plain", url ? url : "", resp, sizeof(resp)) == 0 &&
+  if (http_post_body(port, path, "text/plain", url ? url : "", resp, sizeof(resp)) != 0) return -1;
+  if (strstr(resp, "\"ok\":true")) return 0;
+  return strstr(resp, "Unavailable route") ? 1 : -1;
+}
+
+static int account_save(uint16_t port, const char *service, const char *url) {
+  char resp[512];
+  int rc = account_request(port, "save", service, url);
+  if (rc != 1) return rc;
+  return http_post_body(port, "/rtmp/config", "text/plain", url, resp, sizeof(resp)) == 0 &&
                  strstr(resp, "\"ok\":true")
              ? 0
              : -1;
@@ -620,7 +630,7 @@ static int account_select(uint16_t port, const char *service) {
 
 static int account_sign_out(uint16_t port, const char *service) {
   oc_accounts_t a;
-  if (accounts_load(port, &a) != 0 || account_request(port, "forget", service, NULL) != 0) return -1;
+  if (accounts_load(port, &a) != 0 || account_request(port, "forget", service, NULL) < 0) return -1;
   if (strcmp(service, "YouTube") == 0) a.yt_name[0] = '\0';
   else a.tw_id[0] = '\0';
   return accounts_store(port, &a);
@@ -1025,7 +1035,7 @@ static void *signin_worker(void *arg) {
 
   const char *service = si->is_youtube ? "YouTube" : "Twitch";
   oc_accounts_t saved;
-  int ok2 = accounts_load(si->port, &saved) == 0 && account_request(si->port, "save", service, rtmp_url) == 0;
+  int ok2 = accounts_load(si->port, &saved) == 0 && account_save(si->port, service, rtmp_url) == 0;
   if (ok2) {
     if (si->is_youtube) {
       snprintf(saved.yt_name, sizeof(saved.yt_name), "%s", account.yt_name);
@@ -1063,10 +1073,10 @@ static void save_manual_dest(uint16_t port, oc_poller_t *poller, const char *des
   oc_accounts_t a;
   int ok = accounts_load(port, &a) == 0;
   if (ok && strcmp(dest_name, "Twitch") == 0 && a.tw_id[0]) {
-    ok = account_request(port, "forget", dest_name, NULL) == 0;
+    ok = account_request(port, "forget", dest_name, NULL) >= 0;
     a.tw_id[0] = '\0';
   } else if (ok && strcmp(dest_name, "YouTube") == 0 && a.yt_name[0]) {
-    ok = account_request(port, "forget", dest_name, NULL) == 0;
+    ok = account_request(port, "forget", dest_name, NULL) >= 0;
     a.yt_name[0] = '\0';
   }
   snprintf(a.dest, sizeof(a.dest), "%s", dest_name);
