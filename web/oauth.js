@@ -195,7 +195,7 @@ var OrbisAuth = (function(){
 
   // Records a destination whose key was pasted. A pasted Twitch or YouTube key replaces that sign-in.
   function useKey(settings, name){
-    var out = settings[name.toLowerCase()] ? signOut(settings, name) : Promise.resolve();
+    var out = SERVICES[name] ? signOut(settings, name) : Promise.resolve();
     return out.then(function(){ return update(settings, function(s){ s.dest = name; }); });
   }
 

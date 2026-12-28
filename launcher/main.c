@@ -567,7 +567,7 @@ typedef struct {
   char tw_refresh[256];
   char tw_id[64];
   char tw_login[64];
-  char yt_name[96];
+  char yt_name[512]; /* 100 characters, up to 4 bytes each */
 } oc_accounts_t;
 
 static int accounts_load(uint16_t port, oc_accounts_t *a) {
@@ -584,8 +584,8 @@ static int accounts_load(uint16_t port, oc_accounts_t *a) {
 }
 
 static int accounts_store(uint16_t port, const oc_accounts_t *a) {
-  char json[2048], resp[512];
-  char dest[128], token[512], refresh[512], id[128], login[128], name[192];
+  char json[4096], resp[512];
+  char dest[128], token[512], refresh[512], id[128], login[128], name[1024];
   json_escape_str(a->dest, dest, sizeof(dest));
   json_escape_str(a->tw_token, token, sizeof(token));
   json_escape_str(a->tw_refresh, refresh, sizeof(refresh));
@@ -953,7 +953,8 @@ static void *signin_worker(void *arg) {
       pthread_mutex_unlock(&si->mu);
       return NULL;
     }
-    json_get_str(resp, "title", acct_name, sizeof(acct_name));
+    json_get_str(resp, "title", account.yt_name, sizeof(account.yt_name));
+    snprintf(acct_name, sizeof(acct_name), "%s", account.yt_name);
     if (!acct_name[0]) {
       pthread_mutex_lock(&si->mu);
       snprintf(si->done_toast, sizeof(si->done_toast), "This Google account has no YouTube channel.");
@@ -991,7 +992,6 @@ static void *signin_worker(void *arg) {
       return NULL;
     }
     snprintf(rtmp_url, sizeof(rtmp_url), "%s/%s", ing_addr, stream_name);
-    snprintf(account.yt_name, sizeof(account.yt_name), "%s", acct_name);
   } else {
     if (oc_https_request("GET", "https://api.twitch.tv/helix/users",
                          NULL, access_tok, OC_TWITCH_CLIENT_ID, NULL, resp, sizeof(resp), &st) != 0 ||
