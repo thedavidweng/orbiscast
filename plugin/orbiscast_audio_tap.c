@@ -497,7 +497,7 @@ static int marker_exists(const char *path) {
   return 0;
 }
 
-static _Atomic int g_mic_wanted; /* volume in percent, 0 off */
+static _Atomic int g_mic_wanted; /* the setting, see TAP_MIC_AUTO */
 static _Atomic int g_mic_running;
 
 /* Reads the microphone while the broadcast is on and the user has turned it on. */
@@ -531,14 +531,16 @@ static void *mic_worker(void *arg) {
   int16_t prev = 0;
   int32_t silent = -1;
   uint32_t n = 0;
-  while (slot >= 0 && g_mic_wanted) {
+  int setting = 0, wanted;
+  while (slot >= 0 && (wanted = g_mic_wanted) != 0) {
+    setting = wanted;
     uint64_t before = sceKernelGetProcessTime();
     int32_t rc = p_input(h, in);
     if (rc < 0) {
       oc_plugin_log("mic: input failed rc=0x%08x\n", (unsigned)rc);
       break;
     }
-    tap_agc(&agc, in, MIC_FRAMES, g_mic_wanted);
+    tap_mic_gain(&agc, in, MIC_FRAMES, setting);
     tap_upsample3(in, MIC_FRAMES, up, &prev);
     tap_push(&g_mixer.src[slot], up);
     if (p_silent && (n++ & 63u) == 0) {
@@ -551,8 +553,8 @@ static void *mic_worker(void *arg) {
   }
   tap_unregister(&g_mixer, slot, MIC_HANDLE);
   if (h > 0) p_close(h);
-  oc_plugin_log("mic: closed speech=%u floor=%u gain=%u%%\n", (unsigned)agc.speech, (unsigned)agc.floor,
-                (unsigned)(agc.gain * 100.0f));
+  oc_plugin_log("mic: closed setting=%d speech=%u floor=%u gain=%u%%\n", setting, (unsigned)agc.speech, (unsigned)agc.floor,
+                (unsigned)(agc.used * 100.0f));
   /* After a failure, wait for the next change instead of retrying in a loop. */
   while (g_mic_wanted) sceKernelUsleep(200000);
   g_mic_running = 0;

@@ -172,9 +172,11 @@ static inline void tap_push(tap_source_t *s, const void *ptr) {
   atomic_flag_clear(&s->busy);
 }
 
-#define TAP_MIC_MAX_PERCENT 200
+/* Microphone setting: 0 off, 1 automatic, otherwise a fixed gain in percent. */
+#define TAP_MIC_AUTO 1
+#define TAP_MIC_MAX_PERCENT 1600
 
-/* Evens out microphones: brings speech to about -18 LUFS at 100%, whatever the headset.
+/* Automatic gain: brings speech to about -18 LUFS, whatever the headset.
  * Levels are mean squares of 16-bit samples; the rates assume 16 ms blocks. */
 #define TAP_AGC_TARGET 9.6e6f /* -20.5 dBFS in mono, which plays in both channels */
 #define TAP_AGC_QUIETEST 1100.0f /* -60 dBFS: nothing below this counts as speech */
@@ -186,7 +188,7 @@ typedef struct {
   float speech; /* smoothed level while someone speaks, 0 before the first word */
   float floor;  /* background noise */
   float peak;   /* loudest recent speech, so that quieter sounds in the room are left alone */
-  float used;   /* gain at the end of the previous block, volume included */
+  float used;   /* gain at the end of the previous block */
 } tap_agc_t;
 
 /* Leaves quiet samples alone and bends loud ones so that they stay below -1 dBFS. */
@@ -200,9 +202,8 @@ static inline int16_t tap_soft_limit(float v) {
   return (int16_t)(v < 0 ? -a : a);
 }
 
-static inline void tap_agc(tap_agc_t *s, int16_t *pcm, uint32_t samples, int percent) {
+static inline void tap_agc_adapt(tap_agc_t *s, const int16_t *pcm, uint32_t samples) {
   float mean = 0, level = 0;
-  if (samples == 0) return;
   if (s->gain <= 0) s->gain = 4.0f;
   for (uint32_t i = 0; i < samples; i++) mean += pcm[i];
   mean /= (float)samples;
@@ -220,8 +221,12 @@ static inline void tap_agc(tap_agc_t *s, int16_t *pcm, uint32_t samples, int per
     if (s->gain < TAP_AGC_MIN_GAIN) s->gain = TAP_AGC_MIN_GAIN;
     if (s->gain > TAP_AGC_MAX_GAIN) s->gain = TAP_AGC_MAX_GAIN;
   }
+}
 
-  float to = s->gain * (float)percent / 100.0f;
+static inline void tap_mic_gain(tap_agc_t *s, int16_t *pcm, uint32_t samples, int setting) {
+  if (samples == 0) return;
+  if (setting == TAP_MIC_AUTO) tap_agc_adapt(s, pcm, samples);
+  float to = setting == TAP_MIC_AUTO ? s->gain : (float)setting / 100.0f;
   float step = (to - s->used) / (float)samples;
   for (uint32_t i = 0; i < samples; i++) pcm[i] = tap_soft_limit((float)pcm[i] * (s->used += step));
   s->used = to;

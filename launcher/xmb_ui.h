@@ -24,7 +24,7 @@ typedef struct {
   char twitch_login[64];
   char twitch_id[64];
   char youtube_name[96];
-  int mic; /* volume in percent, 0 off; -1: this daemon has no microphone setting */
+  int mic; /* 0 off, 1 automatic, else a fixed gain in percent; -1: this daemon has no microphone setting */
   int recording;
   uint64_t rec_seconds;
   int height;
@@ -80,7 +80,9 @@ static const char *const k_oc_cats[OC_CAT_COUNT] = {
 static const int k_oc_bitrate_presets[] = {1000, 1500, 2500, 3500, 4500, 6000, 8000, 10000};
 static const int k_oc_bitrate_preset_count = (int)(sizeof(k_oc_bitrate_presets) / sizeof(k_oc_bitrate_presets[0]));
 
-static const int k_oc_mic_volumes[] = {0, 50, 100, 150, 200};
+static const int k_oc_mic_settings[] = {0, 1, 100, 200, 400, 800, 1600};
+static const char *const k_oc_mic_names[] = {"Off", "Auto", "0 dB", "+6 dB", "+12 dB", "+18 dB", "+24 dB"};
+#define OC_MIC_SETTINGS (int)(sizeof(k_oc_mic_settings) / sizeof(k_oc_mic_settings[0]))
 
 static inline const char *oc_bitrate_tier(int kbps) {
   switch (kbps) {
@@ -100,10 +102,10 @@ static inline const char *oc_bitrate_tier(int kbps) {
 static inline int oc_options(const oc_state_t *st, int action_id, int *values, int *current) {
   int bitrate = action_id == ACT_SWITCH_BITRATE;
   if (action_id == ACT_SWITCH_MIC) {
-    int n = (int)(sizeof(k_oc_mic_volumes) / sizeof(k_oc_mic_volumes[0]));
+    int n = OC_MIC_SETTINGS;
     *current = 0;
     for (int i = 0; i < n; i++) {
-      values[i] = k_oc_mic_volumes[i];
+      values[i] = k_oc_mic_settings[i];
       if (values[i] == st->mic) *current = i;
     }
     return n;
@@ -124,9 +126,13 @@ static inline int oc_options(const oc_state_t *st, int action_id, int *values, i
 static inline void oc_format_option(int action_id, int value, char *out, size_t cap) {
   if (action_id == ACT_SWITCH_BITRATE)
     snprintf(out, cap, "%s \xc2\xb7 %.1f Mbps", oc_bitrate_tier(value), (double)value / 1000.0);
-  else if (action_id == ACT_SWITCH_MIC)
-    snprintf(out, cap, value ? "%d%%" : "Off", value);
-  else
+  else if (action_id == ACT_SWITCH_MIC) {
+    const char *name = "Custom";
+    for (int i = 0; i < OC_MIC_SETTINGS; i++) {
+      if (k_oc_mic_settings[i] == value) name = k_oc_mic_names[i];
+    }
+    snprintf(out, cap, "%s", name);
+  } else
     snprintf(out, cap, "%dp", value);
 }
 

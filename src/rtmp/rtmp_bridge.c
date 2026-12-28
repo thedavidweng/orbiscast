@@ -318,14 +318,14 @@ static int read_mic(void) {
   int percent = 0;
   FILE *f = fopen(ORBISCAST_PLUGIN_MIC, "r");
   if (!f) return 0;
-  if (fscanf(f, "%d", &percent) != 1 || percent < 0 || percent > 200) percent = 0;
+  if (fscanf(f, "%d", &percent) != 1 || percent < 0 || percent > 1600) percent = 0;
   fclose(f);
   return percent;
 }
 #endif
 
 int ps4_rtmp_bridge_set_mic(int percent) {
-  if (percent < 0 || percent > 200) return -1;
+  if (percent < 0 || percent > 1600) return -1;
   if (percent == 0) return unlink(ORBISCAST_PLUGIN_MIC) == 0 || errno == ENOENT ? 0 : -1;
   /* Renamed into place: the plugin may read it at any moment. */
   const char *tmp = ORBISCAST_PLUGIN_MIC ".tmp";

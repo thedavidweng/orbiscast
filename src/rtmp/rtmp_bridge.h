@@ -19,7 +19,8 @@ int ps4_rtmp_bridge_select_account(const char *service);
 int ps4_rtmp_bridge_forget_account(const char *service);
 /* Stores the active address for a service signed in before addresses were kept per service. */
 void ps4_rtmp_bridge_keep_account(const char *service);
-/* Microphone volume in the broadcast, 0 to 200 percent. 0 is off, and the default. */
+/* Microphone in the broadcast: 0 off (the default), 1 automatic, otherwise a fixed gain
+ * in percent, up to 1600 (+24 dB). */
 int ps4_rtmp_bridge_set_mic(int percent);
 void ps4_rtmp_bridge_set_bitrate_kbps(int kbps);
 int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int audio_rate, int audio_channels);

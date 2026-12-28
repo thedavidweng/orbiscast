@@ -458,7 +458,7 @@ static void test_tap_mic_upsample(void)
 }
 
 /* Half a second of a 200 Hz square wave, then half a second of quiet noise, for 20 s. */
-static float agc_speech_level(int amplitude, int percent, int *peak, tap_agc_t *s)
+static float agc_speech_level(int amplitude, int setting, int *peak, tap_agc_t *s)
 {
     float sum = 0;
     int blocks = 0;
@@ -471,7 +471,7 @@ static float agc_speech_level(int amplitude, int percent, int *peak, tap_agc_t *
             int sign = ((b * 256 + i) / 40) % 2 ? 1 : -1;
             pcm[i] = (int16_t)(sign * (speaking ? amplitude : 5));
         }
-        tap_agc(s, pcm, 256, percent);
+        tap_mic_gain(s, pcm, 256, setting);
         if (b < 625 || !speaking) continue;
         for (int i = 0; i < 256; i++) {
             int a = pcm[i] < 0 ? -pcm[i] : pcm[i];
@@ -489,14 +489,17 @@ static void test_tap_agc(void)
     int peak;
     const int amplitudes[] = {300, 1000, 3000, 10000};
     for (int i = 0; i < 4; i++) { /* quiet and loud headsets end up within 1.5 dB of the target */
-        float level = agc_speech_level(amplitudes[i], 100, &peak, &s);
+        float level = agc_speech_level(amplitudes[i], TAP_MIC_AUTO, &peak, &s);
         assert(level > TAP_AGC_TARGET * 0.7f && level < TAP_AGC_TARGET * 1.4f);
     }
-    float half = agc_speech_level(1000, 50, &peak, &s);
-    assert(half > TAP_AGC_TARGET * 0.17f && half < TAP_AGC_TARGET * 0.35f);
-    (void)agc_speech_level(32767, 200, &peak, &s);
+    /* A fixed gain only follows the setting: +6 dB doubles both a quiet and a loud voice. */
+    (void)agc_speech_level(300, 200, &peak, &s);
+    assert(peak == 600);
+    (void)agc_speech_level(3000, 200, &peak, &s);
+    assert(peak == 6000);
+    (void)agc_speech_level(32767, 1600, &peak, &s);
     assert(peak < 29204); /* never clips */
-    (void)agc_speech_level(5, 100, &peak, &s); /* only room noise: the gain stays put */
+    (void)agc_speech_level(5, TAP_MIC_AUTO, &peak, &s); /* only room noise: the gain stays put */
     assert(s.gain == 4.0f && s.speech == 0);
 }
 

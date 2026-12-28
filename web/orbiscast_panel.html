@@ -135,8 +135,8 @@ body>main{display:none!important}
         <div class="meter" aria-hidden="true"><div class="ticks"><span>-60</span><span>-50</span><span>-40</span><span>-30</span><span>-20</span><span>-10</span><span>0 dB</span></div></div>
       </div>
       <div class="card row" id="oc-mic-card" hidden>
-        <div style="flex:1;min-width:0"><h3>Microphone</h3><div class="small muted">Adds your headset microphone to the broadcast</div></div>
-        <select id="oc-mic" aria-label="Microphone volume" style="width:auto"><option value="0">Off</option><option value="50">50%</option><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option></select>
+        <div style="flex:1;min-width:0"><h3>Microphone</h3><div class="small muted">Adds your headset microphone to the broadcast. Auto keeps your voice at an even loudness.</div></div>
+        <select id="oc-mic" aria-label="Microphone" style="width:auto"><option value="0">Off</option><option value="1">Auto</option><option value="100">0 dB</option><option value="200">+6 dB</option><option value="400">+12 dB</option><option value="800">+18 dB</option><option value="1600">+24 dB</option></select>
       </div>
       <div class="card stack" id="oc-quality">
         <div class="row"><h3>Stream quality</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
@@ -486,7 +486,7 @@ body>main{display:none!important}
 
   $('oc-mic').onchange = async () => {
     const v = +$('oc-mic').value, j = await post('/mic?volume=' + v);
-    toast(j.ok ? (v ? 'Microphone volume set to ' + v + '%.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.');
+    toast(j.ok ? (v ? 'Microphone set to ' + $('oc-mic').selectedOptions[0].text + '.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.');
     $('oc-mic').blur();
     refresh();
   };

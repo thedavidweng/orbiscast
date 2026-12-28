@@ -99,10 +99,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return r.ok ? j : {ok:false, error:j.error, message:j.message}; });
     }).catch(function(){ return {ok:false}; });
   }
-  function micText(v){ return v ? v + '%' : 'Off'; }
+  var MIC = {0:'Off', 1:'Auto', 100:'0 dB', 200:'+6 dB', 400:'+12 dB', 800:'+18 dB', 1600:'+24 dB'};
+  function micText(v){ return MIC[v] || 'Custom'; }
   function switchMic(dir){
-    var list = [0, 50, 100, 150, 200], i = Math.max(0, list.indexOf(status.mic)), v = list[(i + dir + list.length) % list.length];
-    return post('/mic?volume=' + v).then(function(j){ if(j.ok) status.mic = v; note(j.ok ? (v ? 'Microphone volume set to ' + v + '%.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.'); });
+    var list = Object.keys(MIC).map(Number), i = Math.max(0, list.indexOf(status.mic)), v = list[(i + dir + list.length) % list.length];
+    return post('/mic?volume=' + v).then(function(j){ if(j.ok) status.mic = v; note(j.ok ? (v ? 'Microphone set to ' + MIC[v] + '.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.'); });
   }
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected.';
