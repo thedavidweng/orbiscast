@@ -191,6 +191,7 @@ static struct {
   char url[PS4_RTMP_MAX_URL];
   char saved_url[PS4_RTMP_MAX_URL];
   int config_loaded;
+  char store_error[96]; /* last failure to store an address, reported by /rtmp/status */
   rtmp_slot_t ring[PS4_RTMP_RING_SLOTS];
   size_t head;
   size_t tail;
@@ -277,21 +278,51 @@ static int read_url_file(const char *path, char *out, size_t cap) {
   return ps4_rtmp_parse_url(out, &parsed) == 0 ? 0 : -1;
 }
 
-/* Call with bridge.lock held. Renamed into place, so a failed write keeps the previous address. */
+/* Returns NULL, or the name of the call that failed with errno set. */
+static const char *write_url_to(const char *file, const char *url) {
+  int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) {
+    return "open";
+  }
+  size_t n = strlen(url);
+  errno = 0;
+  if (write(fd, url, n) != (ssize_t)n || write(fd, "\n", 1) != 1) {
+    int saved = errno;
+    close(fd);
+    errno = saved;
+    return "write";
+  }
+  return close(fd) == 0 ? NULL : "close";
+}
+
+/* Call with bridge.lock held. Renamed into place so a crash can't leave half an address, or written directly
+ * when that fails. If both fail the file is removed: an outdated address would stream to the wrong account. */
 static int write_url_file(const char *path, const char *url) {
   const char *tmp = ORBISCAST_DIR "/rtmp.cfg.tmp";
   mkdir(ORBISCAST_DIR, 0700);
-  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd < 0) {
-    return -1;
+  const char *step = write_url_to(tmp, url);
+  if (!step && rename(tmp, path) != 0) {
+    step = "rename";
   }
-  size_t n = strlen(url);
-  int ok = write(fd, url, n) == (ssize_t)n && write(fd, "\n", 1) == 1;
-  if (close(fd) == 0 && ok && rename(tmp, path) == 0) {
+  if (!step) {
     return 0;
   }
+  int err = errno;
   unlink(tmp);
-  return -1;
+  const char *direct = write_url_to(path, url);
+  int direct_err = direct ? errno : 0;
+  snprintf(bridge.store_error,
+           sizeof(bridge.store_error),
+           "%s: %s %d, direct %s %d",
+           strrchr(path, '/') + 1,
+           step,
+           err,
+           direct ? direct : "ok",
+           direct_err);
+  if (direct) {
+    unlink(path);
+  }
+  return direct ? -1 : 0;
 }
 
 static void load_saved_config_locked(void) {
@@ -357,13 +388,14 @@ int ps4_rtmp_bridge_set_config(const char *url) {
     return -1;
   }
   pthread_mutex_lock(&bridge.lock);
-  int rc = write_url_file(ORBISCAST_CFG, url);
-  if (rc == 0) {
-    snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", url);
-    bridge.config_loaded = 1;
-  }
+  snprintf(bridge.saved_url, sizeof(bridge.saved_url), "%s", url);
+  bridge.config_loaded = 1;
+  int stored = write_url_file(ORBISCAST_CFG, url) == 0;
   pthread_mutex_unlock(&bridge.lock);
-  return rc;
+  if (!stored) {
+    ps4_rtmp_bridge_notify("OrbisCast · Couldn't save the stream address. Set it again after you restart the console.");
+  }
+  return 0;
 }
 
 /* Each signed-in service keeps its own stream address, so switching needs no new sign-in. */
@@ -384,9 +416,9 @@ int ps4_rtmp_bridge_save_account(const char *service, const char *url) {
     return -1;
   }
   pthread_mutex_lock(&bridge.lock);
-  int rc = write_url_file(path, url);
+  (void)write_url_file(path, url);
   pthread_mutex_unlock(&bridge.lock);
-  return rc == 0 ? ps4_rtmp_bridge_set_config(url) : -1;
+  return ps4_rtmp_bridge_set_config(url);
 }
 
 int ps4_rtmp_bridge_select_account(const char *service) {
@@ -958,14 +990,19 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
 #else
   const char *mic = "";
 #endif
+  char store_error[128] = "";
+  if (bridge.store_error[0]) {
+    snprintf(store_error, sizeof(store_error), "\"store_error\":\"%s\",", bridge.store_error);
+  }
   int n = snprintf(out,
                    cap,
-                   "{%s\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
+                   "{%s%s\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
                    "\"version\":\"%s\",\"lan_ip\":\"%s\",\"live_host\":\"%s\",\"live_service\":\"%s\","
                    "\"uptime_s\":%llu,\"kbps\":%llu,\"target_kbps\":%d,\"reconnects\":%u,"
                    "\"frames_sent\":%llu,\"audio_sent\":%llu,"
                    "\"frames_dropped\":%llu,\"bytes_sent\":%llu,\"last_error\":%d}",
                    mic,
+                   store_error,
                    bridge.active ? "true" : "false",
                    bridge.connected ? "true" : "false",
                    bridge.saved_url[0] != '\0' ? "true" : "false",

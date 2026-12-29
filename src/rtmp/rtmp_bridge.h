@@ -11,6 +11,7 @@
 int ps4_rtmp_ring_video_full(size_t count, size_t ring_bytes, size_t len);
 int ps4_rtmp_ring_audio_full(size_t count);
 
+/* Fails only when url is not a stream address. One that can't be stored is used until the daemon stops. */
 int ps4_rtmp_bridge_set_config(const char *url);
 int ps4_rtmp_bridge_has_config(void);
 /* service is "Twitch" or "YouTube". save and select also make the address the active destination. */

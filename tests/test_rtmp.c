@@ -509,12 +509,42 @@ static void test_rtmp_bridge_accounts(void) {
   assert(ps4_rtmp_bridge_save_account("../Twitch", tw) != 0);
   assert(ps4_rtmp_bridge_save_account("Twitch", "not a url") != 0);
 
-  /* An account that can't be stored leaves the current address in use. */
+  char status[768];
+  ps4_rtmp_bridge_status_json(status, sizeof(status));
+  assert(!strstr(status, "store_error"));
+
+  /* A blocked temporary file falls back to writing the address directly. */
+  assert(mkdir(ORBISCAST_DIR "/rtmp.cfg.tmp", 0700) == 0);
+  assert(ps4_rtmp_bridge_save_account("YouTube", yt) == 0);
+  assert(rmdir(ORBISCAST_DIR "/rtmp.cfg.tmp") == 0);
+  saved_address(url, sizeof(url));
+  assert(strcmp(url, yt) == 0);
+  ps4_rtmp_bridge_status_json(status, sizeof(status));
+  assert(strstr(status, "\"store_error\":\"rtmp.cfg: open "));
+  assert(strstr(status, ", direct ok 0\""));
+  assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
+  assert(ps4_rtmp_bridge_select_account("YouTube") == 0);
+
+  /* An account that can't be stored is still streamed to. */
+  assert(ps4_rtmp_bridge_select_account("Twitch") == 0);
+  assert(ps4_rtmp_bridge_forget_account("YouTube") == 0);
   assert(mkdir(ORBISCAST_DIR "/rtmp-youtube.cfg", 0700) == 0);
-  assert(ps4_rtmp_bridge_save_account("YouTube", yt) != 0);
+  assert(ps4_rtmp_bridge_save_account("YouTube", yt) == 0);
   assert(rmdir(ORBISCAST_DIR "/rtmp-youtube.cfg") == 0);
   saved_address(url, sizeof(url));
+  assert(strcmp(url, yt) == 0);
+
+  /* With no way to store the active address, it is used from memory. */
+  assert(unlink(ORBISCAST_DIR "/rtmp.cfg") == 0);
+  assert(mkdir(ORBISCAST_DIR "/rtmp.cfg", 0700) == 0);
+  assert(ps4_rtmp_bridge_set_config(tw) == 0);
+  assert(rmdir(ORBISCAST_DIR "/rtmp.cfg") == 0);
+  assert(ps4_rtmp_bridge_has_config());
+  assert(ps4_rtmp_bridge_keep_account("YouTube") == 0);
+  assert(ps4_rtmp_bridge_select_account("YouTube") == 0);
+  saved_address(url, sizeof(url));
   assert(strcmp(url, tw) == 0);
+  assert(ps4_rtmp_bridge_set_config("not a url") != 0);
 }
 
 static void test_audio_levels(void) {
