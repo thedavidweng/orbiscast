@@ -558,7 +558,7 @@ static void test_audio_levels(void) {
   const uint16_t loud[3] = {30000, 20000, 0}, quiet[3] = {100, 200, 5000};
   assert(sendto(fd, loud, sizeof(loud), 0, (struct sockaddr *)&to, sizeof(to)) == (ssize_t)sizeof(loud));
   assert(sendto(fd, quiet, sizeof(quiet), 0, (struct sockaddr *)&to, sizeof(to)) == (ssize_t)sizeof(quiet));
-  for (int i = 0; i < 100 && !(orbiscast_audio_levels(out) && out[2] == 5000); i++) usleep(10000);
+  for (int i = 0; i < 100 && !(orbiscast_audio_levels(out) && out[2] == 5000); i++) nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
   assert(out[0] == 30000 && out[1] == 20000 && out[2] == 5000); /* the larger of the last two */
   close(fd);
   orbiscast_audio_udp_stop();
