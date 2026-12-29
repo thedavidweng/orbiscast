@@ -38,7 +38,7 @@ The microphone is off until you turn it on in OrbisCast. While it is on and you 
 
 ## Removing access
 
-Switching between Twitch and YouTube keeps both sign-ins. **Sign out** deletes the account's name, sign-in and saved stream key. If that account was the current destination, its stream address stays in use until you choose another destination or delete the folder below.
+Switching between Twitch and YouTube keeps both sign-ins. **Sign out** deletes the account's name, sign-in and saved stream key. If that account was the current destination, its stream address, including the stream key, stays on the console and in use until you choose another destination or delete the folder below.
 
 To delete everything at once, delete the `/data/orbiscast` folder on the console, for example over FTP, and restart the console. That removes every stream key, channel name and sign-in.
 
