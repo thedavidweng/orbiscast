@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef ORBISCAST_DIR
+#define ORBISCAST_DIR "/data/orbiscast"
+#endif
+
 #define PS4_RTMP_RING_SLOTS 128
 #define PS4_RTMP_RING_AUDIO_RESERVE 16
 #define PS4_RTMP_RING_MAX_BYTES (4 * 1024 * 1024)
@@ -14,6 +18,8 @@ int ps4_rtmp_ring_audio_full(size_t count);
 /* Fails only when url is not a stream address. One that can't be stored is used until the daemon stops. */
 int ps4_rtmp_bridge_set_config(const char *url);
 int ps4_rtmp_bridge_has_config(void);
+/* Writes settings.json. A failure shows up as store_error in the status. */
+int ps4_rtmp_bridge_store_settings(const char *json, size_t len);
 /* service is "Twitch" or "YouTube". save and select also make the address the active destination. */
 int ps4_rtmp_bridge_save_account(const char *service, const char *url);
 int ps4_rtmp_bridge_select_account(const char *service);

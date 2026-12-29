@@ -23,8 +23,11 @@ cc -std=gnu11 -Wall -Wextra -Werror -DPBS_PS4 -Itests/ps4_fake -Isrc src/platfor
 ./build/ps4-lifecycle-tests
 """
 
+[tasks.e2e]
+run = "bash scripts/test-e2e.sh"
+
 [tasks.conventions]
 run = ["bash scripts/check-agent-entrypoint.sh .", '''[ "$(wc -c < AGENTS.md)" -le 2100 ] || { echo "AGENTS.md exceeds 2100 bytes: move or trim content, do not raise the limit"; exit 1; }''']
 
 [tasks.gate]
-run = ["mise run syntax-format ::: test ::: conventions"]
+run = ["mise run syntax-format ::: test ::: e2e ::: conventions"]

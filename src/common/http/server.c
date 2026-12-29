@@ -129,41 +129,43 @@ static int oc_parse_url_payload(const char *raw, size_t len, char *out, size_t c
   out[len] = '\0';
   return 0;
 }
-static int oc_write_settings(const char *data, size_t len) {
-  mkdir("/data/orbiscast", 0755);
-  const char *tmp_path = "/data/orbiscast/settings.json.tmp";
-  int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd < 0) return -1;
-  if (fchmod(fd, 0600) != 0) {
-    close(fd);
-    unlink(tmp_path);
-    return -1;
+/* Settings that couldn't be stored are used from memory, so sign-in works until the daemon stops. */
+static struct {
+  pthread_mutex_t lock;
+  char unstored[2048];
+  size_t len;
+} oc_settings = { .lock = PTHREAD_MUTEX_INITIALIZER };
+static void oc_write_settings(const char *data, size_t len) {
+  pthread_mutex_lock(&oc_settings.lock);
+  oc_settings.len = 0;
+  if (ps4_rtmp_bridge_store_settings(data, len) != 0) {
+    memcpy(oc_settings.unstored, data, len);
+    oc_settings.len = len;
   }
-  size_t off = 0;
-  while (off < len) {
-    ssize_t written = write(fd, data + off, len - off);
-    if (written <= 0) {
-      close(fd);
-      unlink(tmp_path);
-      return -1;
+  pthread_mutex_unlock(&oc_settings.lock);
+}
+/* out holds 2049 bytes and is terminated. Returns 0 when nothing was saved yet. */
+static size_t oc_read_settings(char *out) {
+  pthread_mutex_lock(&oc_settings.lock);
+  size_t len = oc_settings.len;
+  memcpy(out, oc_settings.unstored, len);
+  if (!len) {
+    FILE *f = fopen(ORBISCAST_DIR "/settings.json", "rb");
+    if (f) {
+      len = fread(out, 1, 2048, f);
+      fclose(f);
     }
-    off += (size_t)written;
   }
-  if (close(fd) != 0 || rename(tmp_path, "/data/orbiscast/settings.json") != 0) {
-    unlink(tmp_path);
-    return -1;
-  }
-  return 0;
+  pthread_mutex_unlock(&oc_settings.lock);
+  out[len] = '\0';
+  return len;
 }
 static int reply(int fd, const char *type, const void *data, size_t size);
 /* Before the active address changes, keep it for the account it belongs to. If that fails, only
  * switching back needs a new sign-in, so it never blocks the change. */
 static void oc_keep_current_account(void) {
   char settings[2049];
-  FILE *f = fopen("/data/orbiscast/settings.json", "rb");
-  if (!f) return;
-  settings[fread(settings, 1, sizeof(settings) - 1, f)] = '\0';
-  fclose(f);
+  if (!oc_read_settings(settings)) return;
   if (strstr(settings, "\"dest\":\"Twitch\"") && strstr(settings, "\"twitch\":{")) (void)ps4_rtmp_bridge_keep_account("Twitch");
   else if (strstr(settings, "\"dest\":\"YouTube\"") && strstr(settings, "\"youtube\":{")) (void)ps4_rtmp_bridge_keep_account("YouTube");
 }
@@ -1012,7 +1014,7 @@ static void *client_thread(void *arg) {
     pthread_mutex_unlock(&live.lock);
     if (!media) { const char busy[] = "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; send_all(fd, busy, sizeof busy - 1); goto done; }
   }
-  if (!strcmp(method, "GET") && !strcmp(path, "/")) oc_reply_web(fd, "/data/orbiscast/web/index.html", "text/html; charset=utf-8", PBS_H264_HTML, sizeof PBS_H264_HTML - 1);
+  if (!strcmp(method, "GET") && !strcmp(path, "/")) oc_reply_web(fd, ORBISCAST_DIR "/web/index.html", "text/html; charset=utf-8", PBS_H264_HTML, sizeof PBS_H264_HTML - 1);
   else if (!strcmp(method, "GET") && !strcmp(path, "/banner.png")) {
     /* No corner logo: the viewer drops it on its own when this answers 404. */
     const char missing[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -1039,7 +1041,7 @@ static void *client_thread(void *arg) {
       close(afd);
       (void)chmod("/data/GoldHEN/orbiscast_overlay_alive", 0666);
     }
-    oc_reply_web(fd, "/data/orbiscast/web/overlay.html", "text/html; charset=utf-8", OC_OVERLAY_HTML, sizeof(OC_OVERLAY_HTML) - 1);
+    oc_reply_web(fd, ORBISCAST_DIR "/web/overlay.html", "text/html; charset=utf-8", OC_OVERLAY_HTML, sizeof(OC_OVERLAY_HTML) - 1);
   } else if (!strcmp(method, "POST") && !strcmp(path, "/overlay/close")) {
     int tfd = open("/data/GoldHEN/orbiscast_trigger_close", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (tfd >= 0) {
@@ -1050,7 +1052,7 @@ static void *client_thread(void *arg) {
     }
     reply(fd, "application/json", "{\"ok\":true}", 11);
   } else if (!strcmp(method, "GET") && (!strcmp(path, "/app") || !strncmp(path, "/app?", 5))) {
-    oc_reply_web(fd, "/data/orbiscast/web/app.html", "text/html; charset=utf-8", OC_APP_HTML, sizeof(OC_APP_HTML) - 1);
+    oc_reply_web(fd, ORBISCAST_DIR "/web/app.html", "text/html; charset=utf-8", OC_APP_HTML, sizeof(OC_APP_HTML) - 1);
   } else if (!strcmp(method, "GET") && !strcmp(path, "/oc/enter")) {
     char ev[16] = "circle";
     FILE *ef = fopen("/data/GoldHEN/orbiscast_enter", "rb");
@@ -1062,23 +1064,18 @@ static void *client_thread(void *arg) {
     const char *resp = strstr(ev, "cross") ? "{\"enter\":\"cross\"}" : "{\"enter\":\"circle\"}";
     reply(fd, "application/json", resp, strlen(resp));
   } else if (!strcmp(method, "GET") && !strcmp(path, "/oc/oauth.js")) {
-    oc_reply_web(fd, "/data/orbiscast/web/oauth.js", "text/javascript; charset=utf-8", OC_OAUTH_JS, sizeof(OC_OAUTH_JS) - 1);
+    oc_reply_web(fd, ORBISCAST_DIR "/web/oauth.js", "text/javascript; charset=utf-8", OC_OAUTH_JS, sizeof(OC_OAUTH_JS) - 1);
   } else if (!strcmp(method, "GET") && !strcmp(path, "/oc/settings")) {
-    FILE *settings_file = fopen("/data/orbiscast/settings.json", "rb");
-    if (!settings_file) {
-      reply(fd, "application/json", "{}", 2);
-    } else {
-      char settings[2048];
-      size_t settings_len = fread(settings, 1, sizeof(settings), settings_file);
-      fclose(settings_file);
-      reply(fd, "application/json", settings, settings_len);
-    }
+    char settings[2049];
+    size_t settings_len = oc_read_settings(settings);
+    if (settings_len) reply(fd, "application/json", settings, settings_len);
+    else reply(fd, "application/json", "{}", 2);
   } else if (!strcmp(method, "POST") && !strcmp(path, "/oc/settings")) {
     char body[2049];
     size_t body_len = 0;
     if (oc_read_post_body(fd, request, used, body, sizeof(body), &body_len) == 0 &&
-        body_len <= 2048 && ps4_json_validate_object(body, body_len) &&
-        oc_write_settings(body, body_len) == 0) {
+        body_len <= 2048 && ps4_json_validate_object(body, body_len)) {
+      oc_write_settings(body, body_len);
       reply(fd, "application/json", "{\"ok\":true}", 11);
     } else {
       reply(fd, "application/json", "{\"ok\":false}", 12);

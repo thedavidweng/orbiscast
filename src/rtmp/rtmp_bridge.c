@@ -18,9 +18,6 @@
 
 #define RTMP_MAX_RECONNECTS 5
 #define AAC_FRAME_SAMPLES 1024
-#ifndef ORBISCAST_DIR
-#define ORBISCAST_DIR "/data/orbiscast"
-#endif
 #define ORBISCAST_CFG ORBISCAST_DIR "/rtmp.cfg"
 #define ORBISCAST_STATE ORBISCAST_DIR "/streaming"
 #define ORBISCAST_PLUGIN_STATE "/data/GoldHEN/orbiscast_streaming"
@@ -191,7 +188,7 @@ static struct {
   char url[PS4_RTMP_MAX_URL];
   char saved_url[PS4_RTMP_MAX_URL];
   int config_loaded;
-  char store_error[96]; /* last failure to store an address, reported by /rtmp/status */
+  char store_error[96]; /* last failure to store an address or the settings, reported by /rtmp/status */
   rtmp_slot_t ring[PS4_RTMP_RING_SLOTS];
   size_t head;
   size_t tail;
@@ -279,14 +276,13 @@ static int read_url_file(const char *path, char *out, size_t cap) {
 }
 
 /* Returns NULL, or the name of the call that failed with errno set. */
-static const char *write_url_to(const char *file, const char *url) {
+static const char *write_to(const char *file, const char *data, size_t len) {
   int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) {
     return "open";
   }
-  size_t n = strlen(url);
   errno = 0;
-  if (write(fd, url, n) != (ssize_t)n || write(fd, "\n", 1) != 1) {
+  if (write(fd, data, len) != (ssize_t)len) {
     int saved = errno;
     close(fd);
     errno = saved;
@@ -295,12 +291,13 @@ static const char *write_url_to(const char *file, const char *url) {
   return close(fd) == 0 ? NULL : "close";
 }
 
-/* Call with bridge.lock held. Renamed into place so a crash can't leave half an address, or written directly
- * when that fails. If both fail the file is removed: an outdated address would stream to the wrong account. */
-static int write_url_file(const char *path, const char *url) {
-  const char *tmp = ORBISCAST_DIR "/rtmp.cfg.tmp";
+/* Call with bridge.lock held. Renamed into place so a crash can't leave half a file, or written directly
+ * when that fails. If both fail the file is removed: outdated contents would stream to the wrong account. */
+static int store_file(const char *path, const char *data, size_t len) {
+  char tmp[128];
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
   mkdir(ORBISCAST_DIR, 0700);
-  const char *step = write_url_to(tmp, url);
+  const char *step = write_to(tmp, data, len);
   if (!step && rename(tmp, path) != 0) {
     step = "rename";
   }
@@ -309,7 +306,7 @@ static int write_url_file(const char *path, const char *url) {
   }
   int err = errno;
   unlink(tmp);
-  const char *direct = write_url_to(path, url);
+  const char *direct = write_to(path, data, len);
   int direct_err = direct ? errno : 0;
   snprintf(bridge.store_error,
            sizeof(bridge.store_error),
@@ -323,6 +320,19 @@ static int write_url_file(const char *path, const char *url) {
     unlink(path);
   }
   return direct ? -1 : 0;
+}
+
+static int write_url_file(const char *path, const char *url) {
+  char line[PS4_RTMP_MAX_URL + 1];
+  int n = snprintf(line, sizeof(line), "%s\n", url);
+  return store_file(path, line, (size_t)n);
+}
+
+int ps4_rtmp_bridge_store_settings(const char *json, size_t len) {
+  pthread_mutex_lock(&bridge.lock);
+  int rc = store_file(ORBISCAST_DIR "/settings.json", json, len);
+  pthread_mutex_unlock(&bridge.lock);
+  return rc;
 }
 
 static void load_saved_config_locked(void) {
