@@ -75,6 +75,7 @@ Push `orbiscast-daemon.elf` directly to `<PS4_IP>:9090` with `socat`/`nc`, then 
 - Direct BinLoader pushes do not print output on your PC; watch the PS4 screen for an OrbisCast ready or error notification.
 - If port `7520` is already in use, the daemon binds the first free port in `7521`–`7529`, shows the actual port in the ready notification, and logs `Port 7520 busy, serving on <PORT>`.
 - Console logs are written to `/data/pbs/ps4/problems.txt` (read the trailing `SUMMARY` line first) and `/data/pbs/ps4/capture.txt`, both readable over GoldHEN FTP.
+- If a sign-in, setting or stream key is lost after a restart, open `http://<PS4_IP>:7520/rtmp/status` and look for `store_error`. It names the file operation that failed and its error number.
 - If no notification appears and `/data/pbs/ps4/` is never created, the payload exited during `ps4-payload-sdk` startup before `main()` (for example, `v01.00` was linked against SDK v0.9 which does not include offsets above 13.50) or BinLoader was not listening on port `9090`. Avoid port-scanning `9090` before sending (see [Known Limitations](#known-limitations)).
 
 ### Option 3: PS5 Direct Payload (Experimental — ELF Loader `9021`)
@@ -138,6 +139,8 @@ curl -X POST "http://<PS4_IP>:7520/rtmp/stop"
 ```sh
 mise run gate
 ```
+
+The gate needs a C compiler, Python 3 and Node.js 22 or later. It includes `mise run e2e`, which signs in to Twitch and YouTube, pastes stream keys and goes live through the real daemon server, `web/oauth.js` and the console app's requests. The services and the console's capture are faked. It also repeats sign-in on a console that can't store files. It doesn't run on console firmware, so sign in on a real console before a release.
 
 ### Release Artifacts (`.elf`, `.prx`, `.pkg`)
 
