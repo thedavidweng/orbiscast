@@ -226,6 +226,12 @@ static uint16_t find_daemon_port(int *version_match) {
   return 0;
 }
 
+static int handover_decided(void) {
+  int fd = open(OC_HANDOVER_RESULT, O_RDONLY); /* access() always fails in the app */
+  if (fd >= 0) close(fd);
+  return fd >= 0;
+}
+
 static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, int *version_match) {
   *binloader_ok = 1;
   *version_match = 1;
@@ -262,7 +268,7 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
   close(in);
   if (!*binloader_ok) return (int)existing;
   /* The new daemon first ends the one that is running, if it can, and then says so. */
-  for (int i = 0; existing && i < 80 && access(OC_HANDOVER_RESULT, F_OK) != 0; i++) usleep(250000);
+  for (int i = 0; existing && i < 80 && !handover_decided(); i++) usleep(250000);
   uint16_t port = 0;
   for (int i = 0; i < 20; i++) {
     port = find_daemon_port(version_match);
@@ -857,7 +863,7 @@ int main(void) {
   int binloader_ok = 0;
   int version_match = 1;
   int daemon_port = launch_daemon_via_binloader("/data/orbiscast/orbiscast-daemon.elf", &binloader_ok, &version_match);
-  if (daemon_port && !version_match && (!binloader_ok || access(OC_HANDOVER_RESULT, F_OK) != 0)) {
+  if (daemon_port && !version_match && (!binloader_ok || !handover_decided())) {
     send_launcher_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Restart the console to use it.");
   }
 
