@@ -47,6 +47,10 @@
 #ifndef ORBISCAST_VERSION
 #define ORBISCAST_VERSION "dev"
 #endif
+#ifndef ORBISCAST_BUILD
+#define ORBISCAST_BUILD "dev"
+#endif
+#define OC_HANDOVER_RESULT "/data/pbs/ps4/handover.txt"
 
 typedef struct {
   int handle;
@@ -209,7 +213,7 @@ static int probe_daemon_port(uint16_t port, int *version_match) {
   if (strstr(resp, "\"active\":") == NULL) return 0;
   if (version_match) {
     char needle[64];
-    snprintf(needle, sizeof(needle), "\"version\":\"%s\"", ORBISCAST_VERSION);
+    snprintf(needle, sizeof(needle), "\"build\":\"%s\"", ORBISCAST_BUILD);
     *version_match = (strstr(resp, needle) != NULL);
   }
   return 1;
@@ -226,14 +230,15 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
   *binloader_ok = 1;
   *version_match = 1;
   uint16_t existing = find_daemon_port(version_match);
-  if (existing) return (int)existing;
+  if (existing && *version_match) return (int)existing;
   int in = open(elf_path, O_RDONLY);
-  if (in < 0) return 0;
+  if (in < 0) return (int)existing;
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     close(in);
-    return 0;
+    return (int)existing;
   }
+  unlink(OC_HANDOVER_RESULT);
   struct sockaddr_in a;
   memset(&a, 0, sizeof(a));
   a.sin_family = AF_INET;
@@ -255,13 +260,16 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
   }
   close(fd);
   close(in);
-  if (!*binloader_ok) return 0;
+  if (!*binloader_ok) return (int)existing;
+  /* The new daemon first ends the one that is running, if it can, and then says so. */
+  for (int i = 0; existing && i < 80 && access(OC_HANDOVER_RESULT, F_OK) != 0; i++) usleep(250000);
+  uint16_t port = 0;
   for (int i = 0; i < 20; i++) {
-    uint16_t port = find_daemon_port(version_match);
-    if (port) return (int)port;
+    port = find_daemon_port(version_match);
+    if (port) break;
     usleep(250000);
   }
-  return 0;
+  return (int)port;
 }
 
 static int read_problem_summary(int had_before, time_t mtime_before, char *out, size_t cap) {
@@ -849,8 +857,8 @@ int main(void) {
   int binloader_ok = 0;
   int version_match = 1;
   int daemon_port = launch_daemon_via_binloader("/data/orbiscast/orbiscast-daemon.elf", &binloader_ok, &version_match);
-  if (daemon_port && !version_match) {
-    send_launcher_notify("OrbisCast v" ORBISCAST_VERSION " installed. Reboot once to load the updated daemon.");
+  if (daemon_port && !version_match && (!binloader_ok || access(OC_HANDOVER_RESULT, F_OK) != 0)) {
+    send_launcher_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Restart the console to use it.");
   }
 
   int32_t user_id = 0;

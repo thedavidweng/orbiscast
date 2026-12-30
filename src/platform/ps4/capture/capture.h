@@ -9,6 +9,8 @@
 
 #define PBS_PS4_BUSY ((int)0x80a70008) /* Remote Play has the encoder */
 
+/* Asked from our own process, before SceRemotePlay is touched. */
+int pbs_ps4_remote_play_running(void);
 /* Start the worker. Takes nothing from Remote Play. PBS_PS4_BUSY when a Remote
  * Play session is already running. */
 int pbs_ps4_capture_begin(FILE *log);

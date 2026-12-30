@@ -1024,7 +1024,7 @@ static void *client_thread(void *arg) {
   else if (!strcmp(method, "GET") && !strcmp(path, "/config.json")) configuration(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/status.json")) status(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/rtmp/status")) {
-    char j[768];
+    char j[1024];
     size_t jn = ps4_rtmp_bridge_status_json(j, sizeof(j));
     reply(fd, "application/json", j, jn);
   } else if (!strcmp(method, "GET") && !strcmp(path, "/audio/levels")) {
@@ -1273,6 +1273,9 @@ void pbs_h264_server_wait(void) {
   for (int i = 0; i < 16; ++i) {
     if (live.worker_valid[i]) { pthread_join(live.workers[i], NULL); live.worker_valid[i] = 0; }
   }
+  /* A request that was being served while the server stopped may have started them again. */
+  ps4_rtmp_bridge_stop();
+  orbiscast_audio_udp_stop();
   for (int i = 0; i < SLOTS; ++i) {
     pbs_video_free(live.frames[i].data, live.frames[i].capacity);
     live.frames[i].data = NULL; live.frames[i].capacity = 0;

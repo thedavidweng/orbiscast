@@ -17,6 +17,9 @@ fi
 : "${ORBISCAST_GOOGLE_CLIENT_SECRET:?Set ORBISCAST_GOOGLE_CLIENT_SECRET (see README)}"
 export ORBISCAST_GOOGLE_CLIENT_ID ORBISCAST_GOOGLE_CLIENT_SECRET
 
+# Tells two builds of the same version apart, so the app knows when to replace a running daemon.
+BUILD=$({ git -C "$ROOT" rev-parse HEAD; git -C "$ROOT" diff HEAD; } | shasum -a 256 | cut -c1-12)
+
 mkdir -p "$OUT_DIR"
 TMP_STAGE=$(mktemp -d)
 trap 'rm -rf "$TMP_STAGE"' EXIT
@@ -41,7 +44,7 @@ COPYFILE_DISABLE=1 tar -czf - -C "$ROOT" src ps5 plugin launcher assets third_pa
       CC=\"\$PS4_PAYLOAD_SDK/bin/orbis-clang\" AR=\"\$AR_BIN\" BEARSSL_DIR=/work/third_party/bearssl \
         bash /work/scripts/build-bearssl.sh /work/out/libbearssl-ps4.a /work/out/bearssl-ps4-obj
       VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc.a BEARSSL_LIB=/work/out/libbearssl-ps4.a \
-        ORBISCAST_VERSION=$VERSION bash /work/scripts/build-ps4.sh /work/generated/include /work/out/orbiscast-daemon.elf
+        ORBISCAST_VERSION=$VERSION ORBISCAST_BUILD=$BUILD bash /work/scripts/build-ps4.sh /work/generated/include /work/out/orbiscast-daemon.elf
       OBJDUMP=\$(command -v llvm-objdump || command -v objdump || echo \$PS4_PAYLOAD_SDK/bin/llvm-objdump)
       \$OBJDUMP -d --disassemble-symbols=__kernel_init /work/out/orbiscast-daemon.elf > /tmp/kinit.dis
       for fw in 0x13520000 0x14000000 0x14020000 0x14040000; do
@@ -65,7 +68,7 @@ COPYFILE_DISABLE=1 tar -czf - -C "$ROOT" src ps5 plugin launcher assets third_pa
 
       echo \"=== [3/4] Building OrbisCast .pkg (PS4) ===\"
       clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra \
-        -DORBISCAST_VERSION=\\\"$VERSION\\\" \
+        -DORBISCAST_VERSION=\\\"$VERSION\\\" -DORBISCAST_BUILD=\\\"$BUILD\\\" \
         -DORBISCAST_GOOGLE_CLIENT_ID=\\\"$ORBISCAST_GOOGLE_CLIENT_ID\\\" \
         -DORBISCAST_GOOGLE_CLIENT_SECRET=\\\"$ORBISCAST_GOOGLE_CLIENT_SECRET\\\" \
         -isysroot \$TC -isystem \$TC/include \
@@ -113,7 +116,7 @@ COPYFILE_DISABLE=1 tar -czf - -C "$ROOT" src ps5 plugin launcher assets third_pa
       CC=\"\$PS5_PAYLOAD_SDK/bin/prospero-clang\" AR=\"\$AR_BIN\" BEARSSL_DIR=/work/third_party/bearssl \
         bash /work/scripts/build-bearssl.sh /work/out/libbearssl-ps5.a /work/out/bearssl-ps5-obj
       VO_AACENC_LIB=/opt/vo-aacenc/lib/libvo-aacenc-ps5.a BEARSSL_LIB=/work/out/libbearssl-ps5.a \
-        ORBISCAST_VERSION=$VERSION bash /work/scripts/build-ps5.sh /work/generated/include /work/out/orbiscast-ps5.elf
+        ORBISCAST_VERSION=$VERSION ORBISCAST_BUILD=$BUILD bash /work/scripts/build-ps5.sh /work/generated/include /work/out/orbiscast-ps5.elf
       python3 /work/scripts/verify_ps5_elf.py /work/out/orbiscast-ps5.elf
       readelf -h /work/out/orbiscast-ps5.elf | grep -E \"Class:|Data:|OS/ABI:|Type:|Machine:|Entry point\"
       \$PS5_PAYLOAD_SDK/bin/llvm-nm /work/out/orbiscast-ps5.elf | grep -E \"ps4_rtmp_bridge_start|orbiscast_audio_feed_f32le|voGetAACEncAPI\" | head -n 10

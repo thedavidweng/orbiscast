@@ -21,6 +21,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -Itests/ps5_fake -Isrc src/avcap2_record.c p
 ./build/ps5-capture-tests
 cc -std=gnu11 -Wall -Wextra -Werror -DPBS_PS4 -Itests/ps4_fake -Isrc src/platform/ps4/capture/*.c src/platform/ps4/system/control.c src/platform/ps4/worker/client.c src/platform/ps4/worker/remote.c src/capture_quality.c tests/test_ps4_lifecycle.c -o build/ps4-lifecycle-tests
 ./build/ps4-lifecycle-tests
+bash scripts/test-handover.sh
 """
 
 [tasks.e2e]
