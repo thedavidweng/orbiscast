@@ -9,7 +9,7 @@ mkdir -p "$out"
 ORBISCAST_GOOGLE_CLIENT_ID=test ORBISCAST_GOOGLE_CLIENT_SECRET=test python3 scripts/embed-web.py "$out/generated"
 bash scripts/build-bearssl.sh "$out/libbearssl.a" "$out/bearssl"
 for build in a b; do
-  cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fPIC -shared -DPBS_PS4 -DOC_HANDOVER_HOST_TEST -DORBISCAST_BUILD="\"$build\"" \
+  cc -std=gnu11 -g -Wall -Wextra -Werror -fPIC -shared -DPBS_PS4 -DOC_HANDOVER_HOST_TEST -DORBISCAST_BUILD="\"$build\"" \
     -DORBISCAST_DIR='"build/handover"' -DORBISCAST_PLUGIN_MIC='"build/handover/mic"' \
     -Isrc -I"$out/generated/include" -Ithird_party/bearssl/inc -Ithird_party/bearssl \
     tests/handover_daemon.c src/platform/ps4/system/handover.c src/common/http/server.c src/common/input/controller.c \
