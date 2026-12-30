@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Not yet verified on a console.
+Accepted. Verified on a console (firmware 9.00).
 
 ## Context
 
