@@ -478,6 +478,15 @@ capture_open:
       needs_restart = 1;
       break;
     }
+    if ((uint32_t)rc == 0x80bf0011u) {
+      /* The encoder can still hold the queue of the session before this one, seen on 9.00 right
+       * after another daemon released it. A fresh open clears it. */
+      fprintf(log, "Encoder queue mismatch (80bf0011) after %llu packets; reopening\n", (unsigned long long)count);
+      pbs_problem_record(log, PBS_PROBLEM_WARN, "read", rc, 0, "encoder queue mismatch after %llu packets; reopening",
+                         (unsigned long long)count);
+      needs_restart = 1;
+      break;
+    }
     if (rc < 0) {
       fprintf(log, "Remote ReadVideo failed rc=%08x; ending capture before further target calls\n",
               (unsigned)rc);
