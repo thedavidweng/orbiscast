@@ -792,7 +792,6 @@ void ps4_rtmp_bridge_release_ring(void) {
   pthread_mutex_unlock(&bridge.lock);
 }
 
-
 static void enqueue_locked(const uint8_t *data, size_t len, uint32_t ts_ms, int is_audio, int is_key) {
   rtmp_slot_t *slot = &bridge.ring[bridge.head];
   if (len > slot->cap) {

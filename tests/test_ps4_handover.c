@@ -168,6 +168,39 @@ static void failed_release_starts_nothing(void) {
   CHECK(now.result == OC_HANDOVER_FAILED && !now.ready && dial(PORT) < 0);
 }
 
+/* Another program on the first port: answers every request with `reply`, or closes without one like a busy daemon. */
+static int stub_fd;
+static void *stub(void *reply) {
+  int fd;
+  while ((fd = accept(stub_fd, NULL, NULL)) >= 0) {
+    char in[256];
+    CHECK(recv(fd, in, sizeof(in), 0) > 0);
+    if (reply) CHECK(send(fd, reply, strlen(reply), 0) > 0);
+    close(fd);
+  }
+  return NULL;
+}
+static oc_handover_result handover_beside(const char *reply) {
+  const oc_handover_options o = {
+      .port = PORT, .ports = 10, .log = LOG, .build = "b", .remote_play = remote_play_running, .timeout_ms = 5000};
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+  int yes = 1;
+  pthread_t thread;
+  stub_fd = socket(AF_INET, SOCK_STREAM, 0);
+  setsockopt(stub_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+  CHECK(bind(stub_fd, (struct sockaddr *)&a, sizeof(a)) == 0 && listen(stub_fd, 8) == 0);
+  CHECK(pthread_create(&thread, NULL, stub, (void *)reply) == 0);
+  oc_handover_result result = oc_handover(&o);
+  CHECK(pthread_cancel(thread) == 0 && pthread_join(thread, NULL) == 0);
+  close(stub_fd);
+  return result;
+}
+static void other_programs_on_the_port(void) {
+  CHECK(handover_beside("HTTP/1.0 404 Not Found\r\n\r\n") == OC_HANDOVER_CLEAR);
+  CHECK(handover_beside("HTTP/1.0 200 OK\r\n\r\nhello") == OC_HANDOVER_CLEAR);
+  CHECK(handover_beside(NULL) == OC_HANDOVER_FAILED); /* could be a daemon that is too busy to answer */
+}
+
 int main(void) {
   alarm(60);
   signal(SIGPIPE, SIG_IGN);
@@ -176,6 +209,7 @@ int main(void) {
   refuses();
   old_release_leaves_its_handler();
   failed_release_starts_nothing();
+  other_programs_on_the_port();
   puts("PS4 handover tests passed.");
   return 0;
 }

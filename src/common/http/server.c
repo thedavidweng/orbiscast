@@ -601,7 +601,6 @@ int pbs_h264_take_keyframe_request(void) {
 }
 void pbs_h264_server_stop(void) {
   ps4_rtmp_bridge_stop();
-  ps4_rtmp_bridge_release_ring();
   orbiscast_audio_udp_stop();
   pthread_mutex_lock(&live.lock);
   live.running = 0;
@@ -1276,6 +1275,7 @@ void pbs_h264_server_wait(void) {
   }
   /* A request that was being served while the server stopped may have started them again. */
   ps4_rtmp_bridge_stop();
+  ps4_rtmp_bridge_release_ring();
   orbiscast_audio_udp_stop();
   for (int i = 0; i < SLOTS; ++i) {
     pbs_video_free(live.frames[i].data, live.frames[i].capacity);

@@ -16,5 +16,6 @@ for build in a b; do
     src/common/diagnostics/problem_log.c src/stream_target.c src/capture_quality.c src/rtmp/*.c src/audio/*.c \
     "$out/libbearssl.a" -lpthread -o "build/handover-$build.so"
 done
-cc -std=gnu11 -Wall -Wextra -Werror -Isrc tests/test_ps4_handover.c -lpthread -ldl -o build/ps4-handover-tests
+cc -std=gnu11 -Wall -Wextra -Werror -DPBS_PS4 -DOC_HANDOVER_HOST_TEST -Isrc tests/test_ps4_handover.c \
+  src/platform/ps4/system/handover.c -lpthread -ldl -o build/ps4-handover-tests
 ./build/ps4-handover-tests

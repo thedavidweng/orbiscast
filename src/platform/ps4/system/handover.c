@@ -53,7 +53,8 @@ static uint64_t now_ms(void) {
   return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
-/* 0 when a daemon answered, 1 when nothing listens there, -1 when something did not answer in time. */
+/* 0 for a 200 answer, 1 when nothing listens there, 2 for any other HTTP answer, -1 when something accepted
+ * the connection but did not answer. */
 static int get(int port, const char *path, char *out, size_t cap) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return -1;
@@ -75,7 +76,8 @@ static int get(int port, const char *path, char *out, size_t cap) {
   }
   close(fd);
   out[got] = '\0';
-  return strstr(out, " 200 ") ? 0 : -1;
+  if (strncmp(out, "HTTP/", 5) != 0) return -1;
+  return strstr(out, " 200 ") ? 0 : 2;
 }
 
 /* The capture log ends with the exit line, after every thread has been joined. */
