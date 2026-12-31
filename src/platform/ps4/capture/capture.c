@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "platform/ps4/capture/capture.h"
-#include <dlfcn.h>
 #include <string.h>
+#include <unistd.h>
 #include "capture_quality.h"
 #include "common/process/inject.h"
 #include "platform/ps4/system/control.h"
@@ -37,17 +37,12 @@ static int session(uint32_t cmd, uint64_t arg) {
   return pbs_worker_link_session(&worker, cmd, arg, &result) ? -1 : (int)result;
 }
 
-/* Asked from our own process, before SceRemotePlay is touched. */
-static int remote_play_running(void) {
+int pbs_ps4_remote_play_running(void) {
+  /* dlsym() does not find this function on 9.00; the kernel's module table does. */
   unsigned char active = 0;
-  void *lib = dlopen("/system/common/lib/libSceSystemService.sprx", RTLD_LAZY);
-  if (!lib) lib = dlopen("libSceSystemService.sprx", RTLD_LAZY);
-  int (*status)(unsigned char *) =
-      lib ? (int (*)(unsigned char *))dlsym(lib, "sceShellCoreUtilGetRemotePlayStatus") : NULL;
-  if (!status) fprintf(report, "Remote Play status unavailable before attach\n");
-  if (status && status(&active) < 0) active = 0;
-  if (lib) dlclose(lib);
-  return active != 0;
+  int (*status)(unsigned char *) = (int (*)(unsigned char *))pbs_ps4_remote_play_status_fn(getpid());
+  if (!status && report) fprintf(report, "Remote Play status unavailable before attach\n");
+  return status && status(&active) >= 0 && active != 0;
 }
 
 static uint64_t resolve_avcap(pid_t pid, const char *symbol) {
@@ -58,7 +53,7 @@ static uint64_t resolve_avcap(pid_t pid, const char *symbol) {
 
 int pbs_ps4_capture_begin(FILE *log) {
   report = log;
-  if (remote_play_running()) return PBS_PS4_BUSY;
+  if (pbs_ps4_remote_play_running()) return PBS_PS4_BUSY;
   if (pbs_ps4_control_start_worker(&worker, log)) return -1;
   pid_t pid = pbs_find_pid("SceRemotePlay");
   fn_read = resolve_avcap(pid, "sceVshAvcapReadVideo");

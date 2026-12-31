@@ -47,6 +47,10 @@
 #ifndef ORBISCAST_VERSION
 #define ORBISCAST_VERSION "dev"
 #endif
+#ifndef ORBISCAST_BUILD
+#define ORBISCAST_BUILD "dev"
+#endif
+#define OC_HANDOVER_RESULT "/data/pbs/ps4/handover.txt"
 
 typedef struct {
   int handle;
@@ -209,7 +213,7 @@ static int probe_daemon_port(uint16_t port, int *version_match) {
   if (strstr(resp, "\"active\":") == NULL) return 0;
   if (version_match) {
     char needle[64];
-    snprintf(needle, sizeof(needle), "\"version\":\"%s\"", ORBISCAST_VERSION);
+    snprintf(needle, sizeof(needle), "\"build\":\"%s\"", ORBISCAST_BUILD);
     *version_match = (strstr(resp, needle) != NULL);
   }
   return 1;
@@ -222,17 +226,26 @@ static uint16_t find_daemon_port(int *version_match) {
   return 0;
 }
 
+static int handover_decided(void) {
+  int fd = open(OC_HANDOVER_RESULT, O_RDONLY); /* access() always fails in the app */
+  if (fd >= 0) close(fd);
+  return fd >= 0;
+}
+
 static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, int *version_match) {
   *binloader_ok = 1;
   *version_match = 1;
   uint16_t existing = find_daemon_port(version_match);
-  if (existing) return (int)existing;
+  if (existing && *version_match) return (int)existing;
+  /* Drop an earlier result before any failure return, so a stale handover.txt
+   * cannot hide that this launch never started a new daemon. */
+  unlink(OC_HANDOVER_RESULT);
   int in = open(elf_path, O_RDONLY);
-  if (in < 0) return 0;
+  if (in < 0) return (int)existing;
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     close(in);
-    return 0;
+    return (int)existing;
   }
   struct sockaddr_in a;
   memset(&a, 0, sizeof(a));
@@ -255,13 +268,16 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
   }
   close(fd);
   close(in);
-  if (!*binloader_ok) return 0;
+  if (!*binloader_ok) return (int)existing;
+  /* The new daemon first ends the one that is running, if it can, and then says so. */
+  for (int i = 0; existing && i < 80 && !handover_decided(); i++) usleep(250000);
+  uint16_t port = 0;
   for (int i = 0; i < 20; i++) {
-    uint16_t port = find_daemon_port(version_match);
-    if (port) return (int)port;
+    port = find_daemon_port(version_match);
+    if (port) break;
     usleep(250000);
   }
-  return 0;
+  return (int)port;
 }
 
 static int read_problem_summary(int had_before, time_t mtime_before, char *out, size_t cap) {
@@ -826,6 +842,9 @@ int main(void) {
   int enter_cross = (enter_assign == 1);
 
   mkdir("/data/orbiscast", 0755);
+  /* The app and the daemon are different users, and on the PS4 not even the daemon's uid 0 may write to
+   * another user's directory. Without this it can't store sign-ins or stream keys (open fails with 13). */
+  (void)chmod("/data/orbiscast", 0777);
   mkdir("/data/orbiscast/web", 0755);
   mkdir("/data/GoldHEN", 0755);
   mkdir("/data/GoldHEN/plugins", 0755);
@@ -849,8 +868,8 @@ int main(void) {
   int binloader_ok = 0;
   int version_match = 1;
   int daemon_port = launch_daemon_via_binloader("/data/orbiscast/orbiscast-daemon.elf", &binloader_ok, &version_match);
-  if (daemon_port && !version_match) {
-    send_launcher_notify("OrbisCast v" ORBISCAST_VERSION " installed. Reboot once to load the updated daemon.");
+  if (daemon_port && !version_match && (!binloader_ok || !handover_decided())) {
+    send_launcher_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Restart the console to use it.");
   }
 
   int32_t user_id = 0;

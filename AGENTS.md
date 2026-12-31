@@ -22,8 +22,8 @@ The gate compiles and runs C11 host tests, runs `ps5/capture.c` against a fake A
 
 ## Testing on a console
 
-A jailbreak is not persistent: a reboot can cost the test setup. Never do anything that could force one.
+A reboot loses the jailbreak. Never do anything that could force one.
 
 - Never open an empty connection to GoldHEN BinLoader (`9090`), including port checks; it exits on a 0-byte connection. Only connect to send a payload.
-- Never stop or kill the daemon. Its teardown runs inside `SceRemotePlay` and has left Remote Play crashing until reboot.
+- Never kill or signal the daemon; it shares a process with BinLoader. Replace it by sending a new ELF ([ADR 0006](docs/adr/0006-replace-running-daemon.md)).
 - Check that Remote Play still connects before and after any change that touches capture, Avcap or `SceRemotePlay`.

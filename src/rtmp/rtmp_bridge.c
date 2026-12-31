@@ -176,6 +176,7 @@ static struct {
   pthread_mutex_t lock;
   pthread_cond_t cond;
   pthread_t thread;
+  int thread_valid; /* not joined yet, even if the broadcast is over */
   int active;
   int stopping;
   int connected;
@@ -745,7 +746,10 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
   bridge.audio_us = 0;
   bridge.active = 1;
   write_state_marker(1);
+  /* A broadcast that ended on its own is still announcing that. */
+  if (bridge.thread_valid) pthread_join(bridge.thread, NULL);
   int rc = pthread_create(&bridge.thread, NULL, rtmp_worker_main, NULL);
+  bridge.thread_valid = rc == 0;
   if (rc != 0) {
     bridge.active = 0;
     write_state_marker(0);
@@ -758,15 +762,34 @@ int ps4_rtmp_bridge_start(const char *url, int width, int height, int fps, int a
 
 void ps4_rtmp_bridge_stop(void) {
   pthread_mutex_lock(&bridge.lock);
-  if (!bridge.active || bridge.stopping) {
+  if (!bridge.thread_valid) {
     pthread_mutex_unlock(&bridge.lock);
     return;
   }
+  bridge.thread_valid = 0;
   bridge.stopping = 1;
   pthread_cond_broadcast(&bridge.cond);
   pthread_t th = bridge.thread;
   pthread_mutex_unlock(&bridge.lock);
   pthread_join(th, NULL);
+}
+
+/* Call only after the acceptor and request workers have been joined, so no
+ * request can queue another frame. Not part of stop(): a new broadcast can
+ * start while an earlier stop is still joining the old worker. */
+void ps4_rtmp_bridge_release_ring(void) {
+  pthread_mutex_lock(&bridge.lock);
+  for (int i = 0; i < PS4_RTMP_RING_SLOTS; i++) {
+    free(bridge.ring[i].data);
+    bridge.ring[i].data = NULL;
+    bridge.ring[i].len = 0;
+    bridge.ring[i].cap = 0;
+  }
+  bridge.head = 0;
+  bridge.tail = 0;
+  bridge.count = 0;
+  bridge.ring_bytes = 0;
+  pthread_mutex_unlock(&bridge.lock);
 }
 
 static void enqueue_locked(const uint8_t *data, size_t len, uint32_t ts_ms, int is_audio, int is_key) {
@@ -957,6 +980,9 @@ void ps4_rtmp_bridge_lan_ip(char *out, size_t cap) {
 #ifndef ORBISCAST_VERSION
 #define ORBISCAST_VERSION "dev"
 #endif
+#ifndef ORBISCAST_BUILD
+#define ORBISCAST_BUILD "dev"
+#endif
 
 size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
   char lan_ip[INET_ADDRSTRLEN] = {0};
@@ -1007,7 +1033,7 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
   int n = snprintf(out,
                    cap,
                    "{%s%s\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
-                   "\"version\":\"%s\",\"lan_ip\":\"%s\",\"live_host\":\"%s\",\"live_service\":\"%s\","
+                   "\"version\":\"%s\",\"build\":\"%s\",\"lan_ip\":\"%s\",\"live_host\":\"%s\",\"live_service\":\"%s\","
                    "\"uptime_s\":%llu,\"kbps\":%llu,\"target_kbps\":%d,\"reconnects\":%u,"
                    "\"frames_sent\":%llu,\"audio_sent\":%llu,"
                    "\"frames_dropped\":%llu,\"bytes_sent\":%llu,\"last_error\":%d}",
@@ -1018,6 +1044,7 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
                    bridge.saved_url[0] != '\0' ? "true" : "false",
                    bridge.standby ? "true" : "false",
                    ORBISCAST_VERSION,
+                   ORBISCAST_BUILD,
                    lan_ip,
                    live_host,
                    live_service,

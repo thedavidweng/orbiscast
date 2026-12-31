@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* PS4 Avcap backend. The HTTP viewer and RTP transport are shared with PS5. */
 #include "common/http/server.h"
-#include <signal.h>
 #include <string.h>
 #include "common/process/inject.h"
 #include "rtmp/rtmp_bridge.h"
 #include <dlfcn.h>
 #include "common/media/profiles.h"
 #include "capture_quality.h"
+#include "platform/ps4/system/handover.h"
 
 static int oc_ps4_has_neo_mode(void) {
   const char *libs[] = {"/system/common/lib/libkernel_sys.sprx", "libkernel_sys.sprx",
@@ -26,37 +26,21 @@ static int oc_ps4_has_neo_mode(void) {
   return 0;
 }
 
-static volatile sig_atomic_t oc_shutdown_requested = 0;
 static int oc_saw_shellui = 0;
 static int oc_shellui_missing = 0;
 
-static void oc_handle_shutdown_signal(int sig) {
-  (void)sig;
-  oc_shutdown_requested = 1;
-}
-
-static void oc_install_shutdown_handlers(void) {
-  struct sigaction sa;
-  memset(&sa, 0, sizeof(sa));
-  sa.sa_handler = oc_handle_shutdown_signal;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGTERM, &sa, NULL);
-  sigaction(SIGINT, &sa, NULL);
-  sigaction(SIGHUP, &sa, NULL);
-}
-
 static int oc_check_console_shutdown(FILE *log) {
-  if (oc_shutdown_requested) return 1;
+  if (oc_shutdown_requested()) return 1;
   if (pbs_find_pid("SceRemotePlay") <= 0) {
     fprintf(log, "SceRemotePlay exited; shutting down OrbisCast cleanly\n");
-    oc_shutdown_requested = 1;
+    oc_shutdown_request();
     return 1;
   }
   if (oc_saw_shellui) {
     if (pbs_find_pid("SceShellUI") <= 0) {
       if (++oc_shellui_missing >= 2) {
         fprintf(log, "SceShellUI exited (console reboot/shutdown); releasing Avcap cleanly\n");
-        oc_shutdown_requested = 1;
+        oc_shutdown_request();
         return 1;
       }
     } else {
@@ -86,6 +70,8 @@ static int oc_check_console_shutdown(FILE *log) {
 /* A new Remote Play session fails outright if the encoder is still taken when it opens it. */
 #define REMOTE_PLAY_CHECK_MS 100u
 #define PBS_PS4_CAPTURE_DIR PBS_PS4_DATA_ROOT "/ps4"
+/* Written once a daemon that finds another one running has decided what to do. The app waits for it. */
+#define OC_HANDOVER_RESULT PBS_PS4_CAPTURE_DIR "/handover.txt"
 /* FW11 ReadVideo(flags=0) can loop indefinitely on repeated positive event
  * wakeups with an empty producer ring. Native stop/close from another thread
  * is unsafe while this call is in progress. Keep the synchronous reader
@@ -122,9 +108,33 @@ static void ps4_packet_diagnostics(FILE *log, uint64_t index, const unsigned cha
   fputc('\n', log);
 }
 
+static oc_handover_result oc_replace_running_daemon(void) {
+  static const char *const words[] = {"clear", "same", "busy", "remote-play", "unsupported", "failed"};
+  const oc_handover_options options = {.port = PBS_HTTP_DEFAULT_PORT,
+                                       .ports = PBS_H264_PORT_SCAN,
+                                       .build = ORBISCAST_BUILD,
+                                       .log = PBS_PS4_CAPTURE_DIR "/capture.txt",
+                                       .remote_play = pbs_ps4_remote_play_running,
+                                       .timeout_ms = 15000};
+  oc_handover_result result = oc_handover(&options);
+  if (result == OC_HANDOVER_BUSY)
+    ps4_rtmp_bridge_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Stop the broadcast or recording, then open OrbisCast again to use it.");
+  else if (result == OC_HANDOVER_REMOTE_PLAY)
+    ps4_rtmp_bridge_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Disconnect Remote Play, then open OrbisCast again to use it.");
+  else if (result == OC_HANDOVER_UNSUPPORTED || result == OC_HANDOVER_FAILED)
+    ps4_rtmp_bridge_notify("OrbisCast v" ORBISCAST_VERSION " is installed. Restart the console to use it.");
+  FILE *f = fopen(OC_HANDOVER_RESULT, "w");
+  if (f) {
+    fprintf(f, "%s\n", words[result]);
+    fclose(f);
+  }
+  return result;
+}
+
 int main(int argc, char **argv) {
   mkdir(PBS_PS4_DATA_ROOT, 0777); mkdir(PBS_PS4_CAPTURE_DIR, 0777);
   mkdir("/data/orbiscast", 0700);
+  if (oc_replace_running_daemon() != OC_HANDOVER_CLEAR) return 0;
   FILE *log = fopen(PBS_PS4_CAPTURE_DIR "/capture.txt", "w");
   if (!log) return 1;
   setvbuf(log, NULL, _IONBF, 0);
@@ -138,7 +148,6 @@ int main(int argc, char **argv) {
            0);
   pbs_problem_open(PBS_PS4_CAPTURE_DIR "/problems.txt", problem_context);
   fprintf(log, "PBS PS4 startup argc=%d argv=%p\n", argc, (void *)argv);
-  oc_install_shutdown_handlers();
   oc_saw_shellui = (pbs_find_pid("SceShellUI") > 0);
   int has_neo = oc_ps4_has_neo_mode();
   unsigned ps4_res_mask = (16u | 32u | 1u) | (has_neo ? 2u : 0u);
@@ -215,6 +224,7 @@ int main(int argc, char **argv) {
   uint64_t pts90k_accum = 0;
   int recovery_failed = 0;
   unsigned char *frame = NULL;
+  oc_shutdown_handlers_install();
   int rc = pbs_ps4_capture_begin(log);
   fprintf(log, "Capture worker -> %08x\n", rc);
   if (rc < 0) {
@@ -392,7 +402,7 @@ capture_open:
   uint64_t last_wanted = began;
   uint64_t next_remote_play_check = began;
   int idle = 0;
-  while (pbs_h264_server_running() && !oc_shutdown_requested && (!deadline || milliseconds() < deadline)) {
+  while (pbs_h264_server_running() && !oc_shutdown_requested() && (!deadline || milliseconds() < deadline)) {
     if (milliseconds() >= next_shutdown_check) {
       if (oc_check_console_shutdown(log)) break;
       next_shutdown_check = milliseconds() + 500;
@@ -465,6 +475,15 @@ capture_open:
     if ((uint32_t)rc == 0x80a70008u) {
       fprintf(log, "Avcap preempted by Remote Play (0x80a70008); entering standby\n");
       rp_standby = 1;
+      needs_restart = 1;
+      break;
+    }
+    if ((uint32_t)rc == 0x80bf0011u) {
+      /* The encoder can still hold the queue of the session before this one, seen on 9.00 right
+       * after another daemon released it. A fresh open clears it. */
+      fprintf(log, "Encoder queue mismatch (80bf0011) after %llu packets; reopening\n", (unsigned long long)count);
+      pbs_problem_record(log, PBS_PROBLEM_WARN, "read", rc, 0, "encoder queue mismatch after %llu packets; reopening",
+                         (unsigned long long)count);
       needs_restart = 1;
       break;
     }
@@ -553,7 +572,7 @@ capture_retry:
     status = 1;
     goto cleanup;
   }
-  if (oc_shutdown_requested) {
+  if (oc_shutdown_requested()) {
     status = 0;
     goto cleanup;
   }
@@ -641,7 +660,7 @@ wait: {
   retries = 0;
   for (unsigned tick = 1; pbs_h264_server_running() && (!deadline || milliseconds() < deadline); ++tick) {
     usleep(200000);
-    if (oc_shutdown_requested || (tick % 5 == 0 && oc_check_console_shutdown(log))) break;
+    if (oc_shutdown_requested() || (tick % 5 == 0 && oc_check_console_shutdown(log))) break;
     if (!rp_standby) {
       if (pbs_h264_server_wanted()) goto capture_open;
       continue;
@@ -668,6 +687,8 @@ cleanup:
   }
   fprintf(log, "total packets=%llu bytes=%llu reopen=%u\n",
           (unsigned long long)overall_packets, (unsigned long long)overall_bytes, retries);
+  /* The payload's code is gone once main returns: no handler or thread may outlive it. */
+  oc_shutdown_handlers_restore();
   pbs_h264_server_stop();
   pbs_h264_server_wait();
   pbs_video_free(frame, 0x200000);
