@@ -43,12 +43,12 @@ oauth = read(WEB / "oauth.js")
 for name in ("ORBISCAST_GOOGLE_CLIENT_ID", "ORBISCAST_GOOGLE_CLIENT_SECRET"):
     oauth = fill(oauth, f"@{name}@", os.environ[name])
 
-for name, text in (("index.html", index), ("overlay.html", overlay), ("app.html", app), ("oauth.js", oauth)):
-    (pages / name).write_text(text, encoding="utf-8")
-
 viewer = fill(index, "/*PBS_MUX*/", read(VIEWER / "h264-mux.js"))
 for marker, script in (("/*PBS_CONTROLLER*/", "controller.js"), ("/*PBS_VIDEOJS*/", "vendor/videojs-player.js")):
     viewer = fill(viewer, marker, read(VIEWER / script).replace("</script", "<\\/script"))
+
+for name, text in (("index.html", viewer), ("overlay.html", overlay), ("app.html", app), ("oauth.js", oauth)):
+    (pages / name).write_text(text, encoding="utf-8")
 
 (include / "webui.h").write_text("#pragma once\n" + c_string("PBS_H264_HTML", viewer), encoding="utf-8")
 (include / "orbiscast_pages.h").write_text(

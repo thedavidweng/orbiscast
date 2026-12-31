@@ -175,7 +175,7 @@ static void oc_reply_web(int fd, const char *disk_path, const char *ctype,
   if (f) {
     if (fseek(f, 0, SEEK_END) == 0) {
       long sz = ftell(f);
-      if (sz > 0 && sz <= 262144L && fseek(f, 0, SEEK_SET) == 0) {
+      if (sz > 0 && sz <= 4194304L && fseek(f, 0, SEEK_SET) == 0) {
         char *buf = malloc((size_t)sz);
         if (buf) {
           size_t got = fread(buf, 1, (size_t)sz, f);
