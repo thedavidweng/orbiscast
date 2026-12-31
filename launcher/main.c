@@ -237,6 +237,9 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
   *version_match = 1;
   uint16_t existing = find_daemon_port(version_match);
   if (existing && *version_match) return (int)existing;
+  /* Drop an earlier result before any failure return, so a stale handover.txt
+   * cannot hide that this launch never started a new daemon. */
+  unlink(OC_HANDOVER_RESULT);
   int in = open(elf_path, O_RDONLY);
   if (in < 0) return (int)existing;
   int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -244,7 +247,6 @@ static int launch_daemon_via_binloader(const char *elf_path, int *binloader_ok, 
     close(in);
     return (int)existing;
   }
-  unlink(OC_HANDOVER_RESULT);
   struct sockaddr_in a;
   memset(&a, 0, sizeof(a));
   a.sin_family = AF_INET;

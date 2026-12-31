@@ -601,6 +601,7 @@ int pbs_h264_take_keyframe_request(void) {
 }
 void pbs_h264_server_stop(void) {
   ps4_rtmp_bridge_stop();
+  ps4_rtmp_bridge_release_ring();
   orbiscast_audio_udp_stop();
   pthread_mutex_lock(&live.lock);
   live.running = 0;

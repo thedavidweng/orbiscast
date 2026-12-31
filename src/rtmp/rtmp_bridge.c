@@ -774,6 +774,25 @@ void ps4_rtmp_bridge_stop(void) {
   pthread_join(th, NULL);
 }
 
+/* Call only after the acceptor and request workers have been joined, so no
+ * request can queue another frame. Not part of stop(): a new broadcast can
+ * start while an earlier stop is still joining the old worker. */
+void ps4_rtmp_bridge_release_ring(void) {
+  pthread_mutex_lock(&bridge.lock);
+  for (int i = 0; i < PS4_RTMP_RING_SLOTS; i++) {
+    free(bridge.ring[i].data);
+    bridge.ring[i].data = NULL;
+    bridge.ring[i].len = 0;
+    bridge.ring[i].cap = 0;
+  }
+  bridge.head = 0;
+  bridge.tail = 0;
+  bridge.count = 0;
+  bridge.ring_bytes = 0;
+  pthread_mutex_unlock(&bridge.lock);
+}
+
+
 static void enqueue_locked(const uint8_t *data, size_t len, uint32_t ts_ms, int is_audio, int is_key) {
   rtmp_slot_t *slot = &bridge.ring[bridge.head];
   if (len > slot->cap) {

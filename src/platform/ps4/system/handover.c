@@ -126,9 +126,20 @@ static void remove_handler(void (*handler)(int)) {
 oc_handover_result oc_handover(const oc_handover_options *o) {
   char status[2048], media[2048], build[64];
   int port = 0;
-  for (int p = o->port; p < o->port + o->ports && !port; p++)
-    if (get(p, "/rtmp/status", status, sizeof(status)) == 0 && strstr(status, "\"active\":")) port = p;
-  if (!port) return OC_HANDOVER_CLEAR;
+  int unanswered = 0;
+  for (int attempt = 0; attempt < 3 && !port; attempt++) {
+    unanswered = 0;
+    for (int p = o->port; p < o->port + o->ports && !port; p++) {
+      int rc = get(p, "/rtmp/status", status, sizeof(status));
+      if (rc == 0 && strstr(status, "\"active\":")) port = p;
+      else if (rc < 0) unanswered = 1;
+    }
+    if (!port && unanswered && attempt < 2) usleep(200000);
+  }
+  /* A listener that accepted the connection but did not answer is not proof
+   * that no daemon is running. Starting anyway can truncate its capture log
+   * and open a second capture. */
+  if (!port) return unanswered ? OC_HANDOVER_FAILED : OC_HANDOVER_CLEAR;
   snprintf(build, sizeof(build), "\"build\":\"%s\"", o->build);
   if (strstr(status, build)) return OC_HANDOVER_SAME;
   if (get(port, "/status.json", media, sizeof(media)) != 0) return OC_HANDOVER_UNSUPPORTED;
