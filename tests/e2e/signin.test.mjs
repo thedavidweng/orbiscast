@@ -2,7 +2,7 @@
 // Only Twitch, Google and the console's capture are faked.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -49,6 +49,7 @@ async function boot(t, prepare = () => {}) {
 
   const post = async (path, body = '') => (await fetch(base + path, { method: 'POST', body })).json();
   const get = async (path) => (await fetch(base + path)).json();
+  const text = async (path) => (await fetch(base + path)).text();
   // One open page: oauth.js as the daemon serves it, with the settings it loads on start.
   const page = async (intercept = () => undefined) => {
     const sandbox = {
@@ -73,7 +74,7 @@ async function boot(t, prepare = () => {}) {
     };
   };
   return {
-    data, get, post, page,
+    data, get, post, text, page,
     app: (...args) => promisify(execFile)(join(BIN, 'console-app'), [new URL(base).port, ...args]),
     address: () => readFileSync(join(data, 'rtmp.cfg'), 'utf8').trim(),
     restart: async () => { await stop(); await start(); },
@@ -160,6 +161,21 @@ test('updated pages sign in while the daemon from before the update still runs',
   await page.signIn('Twitch');
   assert.equal(oc.address(), TWITCH_URL);
   assert.equal((await oc.get('/oc/settings')).dest, 'Twitch');
+});
+
+test('Web Studio as the app installs it has its player', async (t) => {
+  const pages = join(BIN, 'generated/pages');
+  const ps4 = await boot(t, (data) => cpSync(pages, join(data, 'web'), { recursive: true }));
+  // Only the installed copy has this, so the daemon can't pass by answering with its built-in page.
+  writeFileSync(join(ps4.data, 'web/index.html'), readFileSync(join(pages, 'index.html'), 'utf8') + '<!-- installed -->');
+  const html = await ps4.text('/');
+  assert.match(html, /<!-- installed -->$/);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const player = scripts.find((s) => s.includes('window.pbsMux='));
+  const sandbox = { window: {} };
+  vm.runInNewContext(player, sandbox);
+  assert.equal(typeof sandbox.window.pbsMux.init, 'function');
+  assert.ok(!html.includes('/*PBS_'), 'every script is filled in');
 });
 
 test('an address that is not RTMP is refused', async (t) => {
