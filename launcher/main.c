@@ -842,6 +842,9 @@ int main(void) {
   int enter_cross = (enter_assign == 1);
 
   mkdir("/data/orbiscast", 0755);
+  /* The app and the daemon are different users, and on the PS4 not even the daemon's uid 0 may write to
+   * another user's directory. Without this it can't store sign-ins or stream keys (open fails with 13). */
+  (void)chmod("/data/orbiscast", 0777);
   mkdir("/data/orbiscast/web", 0755);
   mkdir("/data/GoldHEN", 0755);
   mkdir("/data/GoldHEN/plugins", 0755);
